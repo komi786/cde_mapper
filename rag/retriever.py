@@ -68,6 +68,15 @@ def retriever_docs(query, retriever, domain="all", is_omop_data=False, topk=10):
 
 COMPRESSED_RETRIEVER = False
 
+
+def empty_result_for(query_obj: QueryDecomposedModel) -> dict:
+    result = create_processed_result()
+    if query_obj:
+        result["VARIABLE NAME"] = query_obj.name
+        result["VARIABLE LABEL"] = query_obj.original_label
+    return result
+
+
 def map_data(
     data,
     retriever,
@@ -87,38 +96,34 @@ def map_data(
     # max_queries = len(data)  # 282
     results = []
     training_examples= []
+    # exactly one result per input item, in input order, so results can be written
+    # back next to the input rows (failed rows get an empty placeholder result)
     for _, item in enumerate(data):
         query_obj = item[1]
-        # logger.info(f"Processing object: {query_obj}")
-        # query_result = full_query_processing(
-        #     query_text=query_obj,
-        #     retriever=retriever,
-        #     llm_name=llm_name,
-        #     is_omop_data=is_omop_data,
-        #     topk=topk,
-        # )
-        if query_obj:
-            query_result, decomposed_query_object = full_query_processing_db(
-                query_text=query_obj,
-                retriever=retriever,
-                llm_name=llm_name,
-                is_omop_data=is_omop_data,
-                topk=topk,
-                datamanager=db,
-            )
-            if query_result:
-                
+        query_result = None
+        try:
+            if query_obj:
+                query_result, decomposed_query_object = full_query_processing_db(
+                    query_text=query_obj,
+                    retriever=retriever,
+                    llm_name=llm_name,
+                    is_omop_data=is_omop_data,
+                    topk=topk,
+                    datamanager=db,
+                )
+            if query_result and decomposed_query_object:
                 query_result = perform_mapping_eval_for_variable(
                     var_=query_result, llm_id=llm_name
                 )
-                results.append(query_result)
                 query_result["variable label"] = decomposed_query_object.base_entity
                 query_result["variable name"] = decomposed_query_object.name
                 query_result["categorical"] = "|".join(decomposed_query_object.categories) if decomposed_query_object.categories else None
                 query_result["visits"] = decomposed_query_object.visit if decomposed_query_object.visit else None
                 query_result["additional entities"] = "|".join(decomposed_query_object.additional_entities) if decomposed_query_object.additional_entities else None
                 query_result["units"] = decomposed_query_object.unit if query_obj.unit else None
-                if query_result["prediction"].strip().lower() == "correct":
+                # only data dictionaries are mapped to OMOP ids; public benchmark
+                # datasets (CUI sids) must not feed the cache or the few-shot examples
+                if custom_data and query_result["prediction"].strip().lower() == "correct":
                     training_examples.append(
                         {
                             "input": query_obj,
@@ -127,10 +132,13 @@ def map_data(
                     )
                     db.insert_many(convert_row_to_entities(query_result))
                 logger.info(f"Query result after processing: {query_result}")
-                
-        else:
-            logger.info(f"No query object found for item: {item}")
-            results.append(create_processed_result())
+            else:
+                logger.info(f"No mapping produced for item: {item}")
+                query_result = empty_result_for(query_obj)
+        except Exception as e:
+            logger.error(f"Error mapping item {item}: {e}", exc_info=True)
+            query_result = empty_result_for(query_obj)
+        results.append(query_result)
         # time.sleep(0.05)  # Adjusted to be more appropriate than 0.0005
 
     # end_time = time.time()
@@ -156,11 +164,12 @@ def full_query_processing_db(
     is_omop_data=True,
     datamanager: DataManager = None,
 ):
+    query_decomposed = None
     try:
         logger.info(f"Processing query: {query_text}")
 
         if query_text is None:
-            return None
+            return None, None
         else:
             print(f"variable name ={query_text.full_query}")
             # results, mode = datamanager.query_variable(. It was inconsisten logic 

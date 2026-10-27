@@ -4,6 +4,7 @@ from rag.embeddingfilter import MyEmbeddingsFilter
 from rag.compress import CustomCompressionRetriever, CustomMergeRetriever
 from langchain.retrievers.document_compressors import LLMChainExtractor
 import json
+import os
 
 # import random
 from rag.utils import global_logger as logger
@@ -119,7 +120,7 @@ def generate_vector_index(
     sparse_embedding=None,
     url=VECTOR_PATH,
     port=QDRANT_PORT,
-    docs_file="/Users/komalgilani/Desktop/cde_mapper/data/output/concepts.jsonl",
+    docs_file=None,
     mode="inference",
     collection_name="concept_mapping",
     topk=10,
@@ -135,7 +136,16 @@ def generate_vector_index(
     else:
         vector_count = 0
     if vector_count == 0 or mode == "recreate":
-        docs = load_docs_from_jsonl(docs_file) if mode == "recreate" else None
+        # validate the documents before the existing collection is deleted
+        if not docs_file or not os.path.exists(docs_file):
+            raise ValueError(
+                f"Collection '{collection_name}' must be (re)built (mode='{mode}', "
+                f"{vector_count} vectors) but no documents file was found: {docs_file!r}. "
+                "Pass --document_file_path with a JSONL file of documents."
+            )
+        docs = load_docs_from_jsonl(docs_file)
+        if not docs:
+            raise ValueError(f"No documents found in {docs_file}")
         logger.info(f"Docs: {len(docs)}")
         client.delete_collection(collection_name=collection_name)
         vector_store = CustomQdrantVectorStore.from_documents(

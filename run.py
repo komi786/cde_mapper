@@ -18,10 +18,11 @@ from rag.vector_index import (
     set_merger_retriever,
     # set_compression_retriever,
 )
-from rag.utils import append_results_to_csv, global_logger as logger
+from rag.utils import append_results_to_csv, save_results_for_eval, global_logger as logger
 
 from rag.data_loader import load_data
 # import asyncio
+import os
 import signal
 import sys
 
@@ -44,11 +45,12 @@ if __name__ == "__main__":
     parser.add_argument('--collection_name', type=str, default=SYN_COLLECTION_NAME, help='vector collection name')
     parser.add_argument('--llm_id', type=str, default=LLM_ID, help='LLM model name')
     parser.add_argument('--topk', type=int, default=5, help='Top k documents to retrieve')
-    parser.add_argument('--input_file', type=str, required=True, help='File containing queries (.csv or .txt)')
+    parser.add_argument('--input_file', type=str, required=True, help='File containing queries (.csv, .tsv or .txt)')
     parser.add_argument('--custom_data', action='store_true', help='Flag to use custom data for retriever')
     parser.add_argument('--eval', action='store_true', help='Flag to use custom data for retriever')
     parser.add_argument('--is_omop_data', action='store_true', help='Flag to use OMOP vocabulary')
-    parser.add_argument('--output_file', type=str, required=False, help='File to save the retrieved documents')
+    parser.add_argument('--output_file', type=str, required=False, help='File to save the results (default: <input>_mapped.csv for --custom_data, <input>_mapped.txt otherwise)')
+    parser.add_argument('--limit', type=int, default=None, help='Only map the first N queries (for quick tests)')
     parser.add_argument('--flag', type=str, required=True,  default='inference', help='Flag to recreate , update or inference')
     parser.add_argument('--document_file_path', type=str, required=False, help='For recreate or update documents-add in data directory')
     parser.add_argument('--embedding_type', type=str, default= 'hier', required=False, help='For recreate or update documents-add in data directory')
@@ -57,26 +59,38 @@ if __name__ == "__main__":
     start_time = datetime.now()
     # parser.add_argument('--custom_data',action='store_true',help='Flag to use custom data for retriever')
     args = parser.parse_args()
-    embeddings = SAPEmbeddings()
-    sparse_embeddings = FastEmbedSparse(model_name="Qdrant/bm42-all-minilm-l6-v2-attentions")
-    output_file = args.input_file.replace('.csv', '_mapped.csv')
+    # data dictionaries are written back as CSV; public benchmark datasets as the
+    # query<TAB>label<TAB>domain<TAB>code file read by evaluation/eval_metrics.py
+    input_base, _ = os.path.splitext(args.input_file)
+    output_file = args.output_file or (
+        f"{input_base}_mapped.csv" if args.custom_data else f"{input_base}_mapped.txt"
+    )
     logger.info(f"Using output file: {output_file}")
-    if args.output_file is not None:
-        output_file = args.output_file 
     data,mapped_flag = load_data(args.input_file, load_custom=args.custom_data)
+    if data is None:
+        logger.error(f"Could not load queries from {args.input_file}")
+        sys.exit(1)
+    if args.limit is not None:
+        data = data[:args.limit]
     if mapped_flag:
         raise Warning("Input data is already mapped, please provide raw data for retrieval.")
     else:
+        embeddings = SAPEmbeddings()
+        sparse_embeddings = FastEmbedSparse(model_name="Qdrant/bm42-all-minilm-l6-v2-attentions")
         hybrid_search = generate_vector_index(embeddings, sparse_embeddings, docs_file= args.document_file_path,mode=args.flag,
                                             collection_name=args.collection_name, topk=args.topk)
         # compressed_hybrid_retriever =  set_compression_retriever(hybrid_search)
         athena_api_retriever = initiate_api_retriever()
         merger_retriever= set_merger_retriever(retrievers=[hybrid_search,athena_api_retriever])
         # merger_retriever = set_compression_retriever(merger_retriever)
-        results=map_data(data[:15],merger_retriever,custom_data=args.custom_data,output_file=args.output_file,
+        results=map_data(data,merger_retriever,custom_data=args.custom_data,output_file=output_file,
                 llm_name=args.llm_id,topk=args.topk,do_eval=args.eval, is_omop_data=args.is_omop_data, )
         print(f"Results: {results}")
-        append_results_to_csv(args.input_file,results, logger) 
+        if args.custom_data:
+            append_results_to_csv(args.input_file, results, logger, output_file_path=output_file, llm_id=args.llm_id)
+        else:
+            save_results_for_eval(data, results, output_file)
+        logger.info(f"Results saved to: {output_file}")
         logger.info(f"Total time taken: {str(datetime.now() - start_time)}")
         
     logger.handlers[0].flush()

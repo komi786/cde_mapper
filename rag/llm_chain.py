@@ -757,8 +757,9 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
         Medical Query: {query}
         """
         system = "You are a helpful assistant with expertise in clinical/medical domain and designed to respond in JSON"
+        # each example is {"input": ..., "output": ...} as built by load_mapping
         example_prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)], template_format="mustache"
+            [("human", "{input}"), ("ai", "{output}")]
         )
         few_shot_prompt = FewShotChatMessagePromptTemplate(
             example_prompt=example_prompt, examples=examples
@@ -796,7 +797,7 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
         """
         system = "You are a helpful assistant with expertise in medical domain and designed to output JSON"
         final_prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)], template_format="mustache"
+            [("system", system), ("human", human_template)]
         )
 
     formatted_messages = final_prompt.format_messages(query=query, documents=documents)
@@ -860,7 +861,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
                 If provided, utilize the examples to understand how to rank candidate terms based on their relevance to the query.
 
 
-                Input: query
+                Input: {query}
                 Candidate terms: {documents}
 
                 Rank the candidates:
@@ -868,8 +869,9 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
 
         """
         system = ""
+        # each example is {"input": ..., "output": ...} as built by load_mapping
         example_prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)], template_format="mustache"
+            [("human", "{input}"), ("ai", "{output}")]
         )
         few_shot_prompt = FewShotChatMessagePromptTemplate(
             example_prompt=example_prompt,
@@ -912,7 +914,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
                 Output Format:
                 Provide a list of dictionaries in JSON, each with 'answer', 'score', and 'explanation'. Start your response with '[' and do not include any extra commentary.
 
-                Input: query
+                Input: {query}
                 Candidate terms: {documents}
 
                 Rank the candidates:
@@ -922,7 +924,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
         system = ""
 
         final_prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)], template_format="mustache"
+            [("system", system), ("human", human_template)]
         )
         #  print(f"template={template_.format_messages()}")
 

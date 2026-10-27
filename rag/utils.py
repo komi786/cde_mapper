@@ -355,6 +355,11 @@ VOCAB_CACHE = {}
 def load_vocabulary(file_path=MAPPING_FILE) -> dict:
     with open(file_path, "r") as file:
         config = json.load(file)
+    if "vocabulary_rules" not in config:
+        global_logger.warning(
+            f"No 'vocabulary_rules' in {file_path}; candidates will not be filtered by vocabulary."
+        )
+        return None
     return config["vocabulary_rules"]
 
 
@@ -392,6 +397,13 @@ def load_vocabulary(file_path=MAPPING_FILE) -> dict:
 #     return selected_vocab
 
 
+def to_int_if_numeric(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def post_process_candidates(candidates: List[Document], max=1):
     processed_candidates = []
     # seen = set()
@@ -413,7 +425,8 @@ def post_process_candidates(candidates: List[Document], max=1):
             "domain": f"{doc.metadata['domain']}",
             # "concept_class": f"{doc.metadata['concept_class']}",
             "code": f"{doc.metadata['vocab']}:{doc.metadata['scode']}",
-            "omop_id": int(doc.metadata["sid"]),
+            # OMOP ids are numeric; public datasets store CUIs such as "c565162|121210"
+            "omop_id": to_int_if_numeric(doc.metadata["sid"]),
             "vocab": doc.metadata["vocab"],
         }
         doc_obj = RetrieverResultsModel(**current_doc_dict)
@@ -512,7 +525,13 @@ def load_mapping(filename, domain):
         print(f"Loaded mapping data from {filename}")
         domain = domain if domain else "all"
         # print(f"domain={domain}")
-        mapping = data["mapping_rules"].get(domain, {})
+        if "mapping_rules" in data:
+            mapping = data["mapping_rules"].get(domain, {})
+        elif isinstance(data.get(domain), list):
+            # flat template schema: {"all": [{"input", "output"}, ...], "database_data": [...]}
+            mapping = {"example_output": data[domain]}
+        else:
+            mapping = {}
         print(f"mapping len={len(mapping)} for domain={domain}")
         # Get examples or default to empty list if not present
         relevance_examples = data.get("rel_relevance_examples", {}).get(domain, [])
@@ -562,14 +581,14 @@ def load_mapping(filename, domain):
         )
 
     except FileNotFoundError:
-        print(f"File not found: {filename}")
-        return None, None, None
+        global_logger.error(f"Mapping file not found: {filename}")
+        return None, [], []
     except json.JSONDecodeError:
-        print("JSON decoding error.")
-        return None, None, None
+        global_logger.error(f"JSON decoding error in mapping file: {filename}")
+        return None, [], []
     except Exception as e:
-        print(f"An error occurred loading mapping: {e}")
-        return None, None, None
+        global_logger.error(f"An error occurred loading mapping: {e}", exc_info=True)
+        return None, [], []
 
 
 # def parse_term(extracted_terms, domain):
@@ -754,50 +773,78 @@ def convert_db_result(result) -> RetrieverResultsModel:
    
 
 
-def add_result_to_training_data(data: list, training_data_file: str):
+def split_pipe_values(value):
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    parts = [part.strip() for part in str(value).split("|") if part.strip()]
+    return parts or None
 
-    # create input from original QueryDecomposedModel in this format  {
-                #     "input": "Is your patient affected by transient ischemic attack (TIA)?,categorical values: yes=yes| no=no, visit: Baseline visit",
-                #     "output": "{\"domain\": \"Condition_occurrence\", \"base_entity\": \"Transient cerebral ischemia\", \"additional_entities\": null, \"categories\": [\"yes\", \"no\"], \"visit\": \"Baseline time\", \"unit\": null}"
-                # },
+
+def add_result_to_training_data(data: list, training_data_file: str, domain: str = "all"):
+    """Append mappings judged correct as few-shot examples for query decomposition.
+
+    Each item in ``data`` is ``{"input": QueryDecomposedModel, "output": result dict}``.
+    New examples are kept apart from the curated ones (``example_output_new`` or a
+    top-level ``<domain>_new`` list) so self-labelled results are not used for
+    prompting until they have been reviewed and promoted.
+    """
+    if not data:
+        return
+    new_examples = []
+    for d in data:
+        query = d["input"]
+        if not query or not query.full_query:
+            continue
+        result = {k.lower(): v for k, v in d["output"].items()}
+        output = {
+            "domain": result.get("domain"),
+            "base_entity": result.get("variable concept name"),
+            "additional_entities": split_pipe_values(result.get("additional context concept name")),
+            "categories": split_pipe_values(result.get("categorical values concept name")),
+            "visit": result.get("visit concept name"),
+            "unit": result.get("unit concept name"),
+        }
+        new_examples.append({"input": query.full_query, "output": json.dumps(output)})
+    if not new_examples:
+        return
     try:
-        
-        new_examples = []
-        for d in data:
-            original_query = d['input'].dict()
-            input_str = f"{original_query['full_query']}",
-            
-            # Evaluating variable: {'VARIABLE NAME': 'bk_dat', 'VARIABLE LABEL': 'date of examination', 'Categorical Values Concept Code': None, 'Categorical Values Concept Name': None, 'Categorical Values OMOP ID': None, 'Variable Concept Code': 'icare:icv200000087', 'Variable Concept Name': 'date of examination', 'Variable OMOP ID': 200000087, 'Additional Context Concept Name': None, 'Additional Context Concept Code': None, 'Additional Context OMOP ID': None, 'Unit Concept Name': None, 'Unit Concept Code': None, 'Unit OMOP ID': None, 'Domain': 'observation_period', 'Visit Concept Name': 'baseline time', 'Visit Concept Code': 'loinc:64103-5', 'Visit OMOP ID': 40766819, 'Primary to Secondary Context Relationship': None}
-            result  = d['output']
-            lower_case_result = {k.lower(): v for k, v in result.items() if v is not None}
-            output_str = f"{{\"domain\": \"{lower_case_result['domain']}\", \"base_entity\": \"{lower_case_result['variable concept name']}\", \"additional_entities\": {lower_case_result['additional context concept name']}, \"categories\": {lower_case_result['categorical values concept name']}, \"visit\": \"{lower_case_result['visit concept name']}\", \"unit\": {lower_case_result['unit concept name']}}}"
-            example = {
-                "input": input_str,
-                "output": output_str,
-            }
-            new_examples.append(example)
-            with open(training_data_file, "r") as file:
-                data = json.load(file)
-
-        domain = domain if domain else "all"
-        # print(f"domain={domain}")
-        mapping = data["mapping_rules"].get(domain, {})
-        # append the new example to the existing examples
-        if "example_output" in mapping:
-            mapping["example_output_new"].extend(new_examples)
+        with open(training_data_file, "r") as file:
+            templates = json.load(file)
+        if "mapping_rules" in templates:
+            pool = (
+                templates["mapping_rules"]
+                .setdefault(domain, {})
+                .setdefault("example_output_new", [])
+            )
         else:
-            mapping["example_output_new"] = new_examples
-        # Save the updated data back to the file
-        with open(training_data_file, "w") as file:
-            json.dump(data, file, indent=4)
-        print(f"Added example to {training_data_file}")
-    # gene
-    except FileNotFoundError:
-        print(f"Error adding example to training data: {e}")
-    except json.JSONDecodeError:
-        print(f"Error decoding JSON from file: {training_data_file}")
-    except KeyError:
-        print(f"Error: Missing key in JSON data for file: {training_data_file}")
+            pool = templates.setdefault(f"{domain}_new", [])
+        seen_inputs = {example.get("input") for example in pool}
+        added = 0
+        for example in new_examples:
+            if example["input"] not in seen_inputs:
+                pool.append(example)
+                seen_inputs.add(example["input"])
+                added += 1
+        # write to a temp file first so a crash cannot corrupt the templates file
+        tmp_file = f"{training_data_file}.tmp"
+        with open(tmp_file, "w") as file:
+            json.dump(templates, file, indent=4)
+        os.replace(tmp_file, training_data_file)
+        global_logger.info(f"Added {added} new examples to {training_data_file}")
+    except (OSError, json.JSONDecodeError) as e:
+        global_logger.error(
+            f"Error adding examples to training data file {training_data_file}: {e}",
+            exc_info=True,
+        )
+
+
+# fuzz.ratio cutoff for treating a candidate label as the same term as the query
+EXACT_MATCH_CUTOFF = 95.0
+NUMBER_PATTERN = re.compile(r"\d+(?:\.\d+)?")
+
+
+def normalize_label(text: str) -> str:
+    return " ".join(remove_punctuation(text).split())
 
 
 def exact_match_found(query_text, documents, domain=None):
@@ -809,54 +856,37 @@ def exact_match_found(query_text, documents, domain=None):
         if "score" in doc.metadata and doc.metadata["score"] >= 0.95:
             return [doc]
 
-    # Create a database and populate it
     label_to_docs = {}
-    # db = DictDatabase(CharacterNgramFeatureExtractor(2))
-    # for doc in documents:
-    #     label = doc.metadata.get("label", None)
-    #     if label:
-    #         db.add(doc.metadata["label"])
-    #         label_key = label.strip().lower()
-    #         if label_key not in label_to_docs:
-    #             label_to_docs[label_key] = []
-    #         label_to_docs[label_key].append(doc)
-
-    label_to_docs = {}
-    label_list = []
     for doc in documents:
         label = doc.metadata.get("label", None)
         if label:
-            label_key = label.strip().lower()
-            label_list.append(label_key)
-            if label_key not in label_to_docs:
-                label_to_docs[label_key] = []
-            label_to_docs[label_key].append(doc)
-    # Create a searcher with cosine similarity
-    # searcher = Searcher(db, CosineMeasure())
+            label_to_docs.setdefault(normalize_label(label), []).append(doc)
 
+    # process.extract returns (label, score, index) tuples. A plain ratio on normalised
+    # text is used instead of WRatio, which scores substrings ("diabetes" vs
+    # "type 2 diabetes mellitus") at 90 and is therefore not an exact-match test.
     results = process.extract(
-        query_text,
-        label_list,
-        scorer=fuzz.WRatio,
-        score_cutoff=90.0,  # Equivalent to 0.9 threshold
-        limit=10
+        normalize_label(query_text),
+        list(label_to_docs),
+        scorer=fuzz.ratio,
+        score_cutoff=EXACT_MATCH_CUTOFF,
+        limit=10,
     )
-    # Normalize query text
-    # results = searcher.search(query_text, 0.9)
+    # numbers must agree exactly: "follow-up 3 months" is not "follow-up 6 months"
+    query_numbers = set(NUMBER_PATTERN.findall(query_text))
 
-    # Select vocabulary
+    # Select vocabulary (None when no vocabulary rules are configured)
     selected_vocab = select_vocabulary(query_text, domain=domain)
 
-    # Match documents with the selected vocabulary
     matched_docs = [
         doc
-        for result in results
-        if result in label_to_docs
-        for doc in label_to_docs[result]
-        if doc.metadata.get("vocab") in selected_vocab
+        for label, _score, _index in results
+        for doc in label_to_docs[label]
+        if set(NUMBER_PATTERN.findall(doc.metadata["label"].lower())) == query_numbers
+        and (selected_vocab is None or doc.metadata.get("vocab") in selected_vocab)
     ]
 
-    if len(matched_docs) > 1:
+    if len(matched_docs) > 1 and selected_vocab is not None:
         if query_text in DEFAULT_QUALIFIER_VALUES:
             # Use itertools.chain to concatenate 'loinc' and selected_vocab without modifying the original list
             combined_vocab = list(chain(["loinc"], selected_vocab))
@@ -904,10 +934,13 @@ def select_vocabulary(query_text=None, config_path=MAPPING_FILE, domain=None):
         selected_vocab = VOCAB_CACHE[domain]
     else:
         vocabulary_rules = load_vocabulary(config_path)
-        # Store the vocabulary as a tuple for immutability
-        selected_vocab = tuple(
-            vocabulary_rules["domains"].get(domain, vocabulary_rules["domains"]["all"])
-        )
+        if vocabulary_rules is None:
+            selected_vocab = None
+        else:
+            # Store the vocabulary as a tuple for immutability
+            selected_vocab = tuple(
+                vocabulary_rules["domains"].get(domain, vocabulary_rules["domains"]["all"])
+            )
         VOCAB_CACHE[domain] = selected_vocab
 
     return selected_vocab
@@ -1564,11 +1597,14 @@ def print_docs(docs):
 def filter_irrelevant_domain_candidates(docs, domain) -> List[RetrieverResultsModel]:
     select_vocabs = select_vocabulary(domain=domain)
     print(f"Selected vocabularies for domain '{domain}': {select_vocabs}")
+    if select_vocabs is None:
+        return docs
     # Filter documents based on selected vocabularies
     docs_ = [doc for doc in docs if doc.metadata["vocab"] in select_vocabs]
     # If no documents match, add 'snomed' to the vocabularies and filter again
     if not docs_:
-        combined_vocabs = chain(["snomed"], select_vocabs)
+        # a list, not a chain iterator: `in` would consume the iterator after the first doc
+        combined_vocabs = list(chain(["snomed"], select_vocabs))
         docs_ = [doc for doc in docs if doc.metadata["vocab"] in combined_vocabs]
     return docs_
 
@@ -1879,7 +1915,7 @@ def convert_row_to_entities(row: dict) -> List[Dict[str, any]]:
 
 #     return df
 
-def append_results_to_csv(input_file, results, logger:any, output_file_path="_mapped.csv", llm_id: str = "") -> pd.DataFrame:
+def append_results_to_csv(input_file, results, logger:any, output_file_path=None, llm_id: str = "") -> pd.DataFrame:
     """
     Reads the input CSV file, uses the number of rows according to `results` length, appends new columns,
     and saves it with a new name with the suffix '_mapped.csv'. If 'visits' column exists in the original file,
@@ -1907,13 +1943,18 @@ def append_results_to_csv(input_file, results, logger:any, output_file_path="_ma
 
     # Preserve original column names for renaming
     original_columns = df.columns.tolist()
-    df.columns = df.columns.str.lower()
+    # same normalisation as custom_data_loader so the variable names line up
+    df.columns = df.columns.str.lower().str.strip()
 
     # Create a map from variable name to result
     result_map = {res.get("VARIABLE NAME", "").lower(): res for res in results if res.get("VARIABLE NAME")}
+    row_keys = [
+        str(name).strip().lower() if pd.notna(name) else None
+        for name in df["variablename"]
+    ]
 
     def extract_context(key):
-        return [result_map.get(row["variablename"].lower(), {}).get(key, None) for _, row in df.iterrows()]
+        return [result_map.get(row_key, {}).get(key, None) for row_key in row_keys]
 
     def extract_last_component(values):
         last_split = [val.split("|")[-1].strip() if isinstance(val, str) else val for val in values]
@@ -2003,6 +2044,34 @@ def append_results_to_csv(input_file, results, logger:any, output_file_path="_ma
     print(f"File saved: {output_file_path}")
    
     return df
+
+def save_results_for_eval(queries, results, output_file_path: str) -> None:
+    """
+    Write results for public benchmark datasets (.txt/.tsv/.csv mention files) in the
+    format read by evaluation/eval_metrics.py::convert_to_eval_format:
+    ``query<TAB>label<TAB>domain<TAB>code`` with the concept sid (CUI or OMOP id) as code,
+    or ``query<TAB>No results found``.
+
+    ``queries`` are the ``(id, QueryDecomposedModel)`` tuples from ``load_data`` and
+    ``results`` the list returned by ``map_data`` (one result per query, same order).
+    """
+    if len(queries) != len(results):
+        raise ValueError(
+            f"Got {len(results)} results for {len(queries)} queries; cannot align them."
+        )
+    with open(output_file_path, "w", encoding="utf-8") as f:
+        for (_, query), result in zip(queries, results):
+            mention = query.full_query
+            label = result.get("Variable Concept Name") if result else None
+            # post_process_candidates uses "na" as the placeholder for "no candidate"
+            if label and label != "na":
+                domain = result.get("Domain") or ""
+                code = result.get("Variable OMOP ID")
+                f.write(f"{mention}\t{label}\t{domain}\t{code}\n")
+            else:
+                f.write(f"{mention}\tNo results found\n")
+    global_logger.info(f"Evaluation results saved to: {output_file_path}")
+
 
 def remove_repeated_phrases(text):
     words = text.split()

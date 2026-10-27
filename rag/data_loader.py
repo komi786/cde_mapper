@@ -62,9 +62,9 @@ def custom_data_loader(source_path):
 
     # Define the required columns to check
     required_columns = {
-        "variable voncept name",
-        "variable voncept omop id",
-        "variable voncept code",
+        "variable concept name",
+        "variable omop id",
+        "variable concept code",
     }
 
     # Normalize column names to handle case sensitivity and leading/trailing spaces
@@ -125,7 +125,14 @@ def custom_data_loader(source_path):
             unit_raw = row.get("units", None)
             unit = str(unit_raw).lower().strip() if pd.notna(unit_raw) else None
 
-            visits = row.get("visits", None)
+            # empty cells are NaN (a float): treat them as "no visit" instead of letting
+            # ", visit: nan" into the query and failing validation (row was silently dropped)
+            visits_raw = row.get("visits", None)
+            visits = (
+                str(visits_raw).strip()
+                if pd.notna(visits_raw) and str(visits_raw).strip()
+                else None
+            )
             # visits = str(visits_raw).lower().strip() if pd.notna(visits_raw) else None
             # if visits and (
             #     "visit" not in label
@@ -536,6 +543,10 @@ def load_docs(
     return docs
 
 
+# first-row values that mark a header line in two-column public dataset CSVs
+CSV_HEADER_NAMES = {"name", "id", "cui", "code", "variablename", "variable name"}
+
+
 def load_data(input_file, load_custom=False):
     try:
         queries = []
@@ -545,28 +556,35 @@ def load_data(input_file, load_custom=False):
             queries, is_mapped = custom_data_loader(input_file)
         else:
             if input_file.endswith(".csv"):
+                # public datasets with two columns: name (id), label (mention)
                 with open(input_file, mode="r", encoding="utf-8") as file:
                     reader = csv.reader(file)
-                    data = []
-                    for row in reader:
+                    for row_index, row in enumerate(reader):
                         # print(f"Row: {row}")
-                        if len(row) < 2:  # Ensure the row has exactly 3 columns
+                        if len(row) < 2:  # Ensure the row has at least name and label
                             print(f"Skipping malformed row: {row}")
                             continue
                         key = row[0].strip()
-                        mention = row[1]
+                        mention = row[1].strip().lower()
+                        if row_index == 0 and key.lower() in CSV_HEADER_NAMES:
+                            continue
+                        if not mention:
+                            continue
                         queries.append(
-                            key,
-                            QueryDecomposedModel(
-                                full_query=mention,
-                                base_entity=mention,
-                                categories=[],
-                                unit=None,
-                                formula=None,
-                                domain="all",
-                                rel=None,
-                                original_label=mention,
-                            ),
+                            (
+                                key,
+                                QueryDecomposedModel(
+                                    name=key,
+                                    full_query=mention,
+                                    base_entity=mention,
+                                    categories=[],
+                                    unit=None,
+                                    formula=None,
+                                    domain="all",
+                                    rel=None,
+                                    original_label=mention,
+                                ),
+                            )
                         )
             elif input_file.endswith(".json"):
                 with open(input_file, "r", encoding="utf-8") as file:
@@ -587,14 +605,19 @@ def load_data(input_file, load_custom=False):
                         )
                         for item in data
                     ]
-            elif input_file.endswith(".txt"):
+            elif input_file.endswith((".txt", ".tsv")):
+                # cui||mention[||domain]; .tsv files without "||" use id<TAB>mention[<TAB>domain]
+                is_tsv = input_file.endswith(".tsv")
                 seen_labels = set()
                 with open(input_file, "r", encoding="utf-8") as file:
                     for line in tqdm(file, desc="Loading queries from input file"):
                         line = line.strip()
                         if line == "":
                             continue
-                        parts = line.split("||")
+                        if is_tsv and "||" not in line:
+                            parts = line.split("\t")
+                        else:
+                            parts = line.split("||")
                         # print(f"Parts: {parts}")
                         # if len(parts) < 2 and len(parts) > 0:
                         if len(parts) == 2:
@@ -607,6 +630,7 @@ def load_data(input_file, load_custom=False):
                                     (
                                         cui,
                                         QueryDecomposedModel(
+                                            name=cui,
                                             full_query=query,
                                             base_entity=query,
                                             categories=[],
@@ -632,6 +656,7 @@ def load_data(input_file, load_custom=False):
                                     (
                                         cui,
                                         QueryDecomposedModel(
+                                            name=cui,
                                             full_query=query,
                                             base_entity=query,
                                             categories=[],
@@ -644,12 +669,16 @@ def load_data(input_file, load_custom=False):
                                     )
                                 )
                                 seen_labels.add(query)
+            else:
+                logger.error(
+                    f"Unsupported input file type: {input_file} (expected .csv, .tsv, .txt or .json)"
+                )
 
         # filter duplicates
         print(f"Total queries loaded = {len(queries)}")
         return queries, is_mapped
     except Exception as e:
-        print(f"Error loading data: {e}")
+        logger.error(f"Error loading data from {input_file}: {e}", exc_info=True)
         return None, is_mapped
 
 
