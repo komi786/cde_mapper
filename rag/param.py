@@ -40,3 +40,11 @@ LOG_FILE = f"resources/logs/log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
 DES_LIMIT_LENGTH = 256
 MAPPING_FILE = f"{DATA_DIR}/input/mapping_templates.json"
 SELECTOR_PATH = "data/output/selector_.pkl"
+# Multi-LLM consensus re-ranking (rag/consensus.py). Empty list = legacy single-LLM
+# averaging in llm_chain.calculate_belief_scores (as used for the published results).
+CONSENSUS_LLMS = []  # e.g. ["llama3.1", "gpt-4o-mini", "mixtral"]
+CONSENSUS_SAMPLES = 2  # prompt runs per LLM, each with a different candidate order
+CONSENSUS_RELIABILITY_FILE = f"{DATA_DIR}/output/consensus_reliability.json"
+CONSENSUS_LOG_FILE = f"{DATA_DIR}/output/consensus_ballots.jsonl"  # ballots for fitting reliability
+CONSENSUS_ACCEPT_THRESHOLD = 0.25  # calibrate with consensus.calibrate_accept_threshold
+CONSENSUS_MIN_AGREEMENT = 0.6

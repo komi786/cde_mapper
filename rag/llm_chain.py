@@ -15,8 +15,21 @@ import time
 from langchain_core.callbacks.base import BaseCallbackHandler
 from .utils import fix_json_quotes, create_document_string
 from collections import defaultdict
+from functools import lru_cache
+import json
 import os
-from .param import MAPPING_FILE, LLM_ID
+import random
+from . import consensus
+from .param import (
+    MAPPING_FILE,
+    LLM_ID,
+    CONSENSUS_LLMS,
+    CONSENSUS_SAMPLES,
+    CONSENSUS_RELIABILITY_FILE,
+    CONSENSUS_LOG_FILE,
+    CONSENSUS_ACCEPT_THRESHOLD,
+    CONSENSUS_MIN_AGREEMENT,
+)
 from .py_model import QueryDecomposedModel, sanitize_keys
 from .manager import LLMManager, ExampleSelectorManager
 
@@ -1168,6 +1181,132 @@ def get_llm_results(
     return results
 
 
+def candidate_key(doc) -> str:
+    """Concept identity used for voting: concept id (sid), else vocab:code, else label."""
+    metadata = doc.metadata
+    if metadata.get("sid") not in (None, ""):
+        return str(metadata["sid"])
+    if metadata.get("scode"):
+        return f"{metadata.get('vocab')}:{metadata['scode']}"
+    return create_document_string(doc)
+
+
+@lru_cache(maxsize=1)
+def _consensus_reliability() -> Dict[str, float]:
+    return consensus.load_reliability(CONSENSUS_RELIABILITY_FILE)
+
+
+def _log_consensus_ballots(query, domain, candidates, ballots) -> None:
+    if not CONSENSUS_LOG_FILE:
+        return
+    try:
+        os.makedirs(os.path.dirname(CONSENSUS_LOG_FILE) or ".", exist_ok=True)
+        with open(CONSENSUS_LOG_FILE, "a") as file:
+            file.write(
+                json.dumps(
+                    {
+                        "query": query,
+                        "domain": domain,
+                        "candidates": candidates,
+                        "ballots": [ballot.to_dict() for ballot in ballots],
+                    }
+                )
+                + "\n"
+            )
+    except OSError as e:
+        logger.warning(f"Could not log consensus ballots: {e}")
+
+
+def consensus_rank(
+    query,
+    top_candidates,
+    llm_names,
+    domain=None,
+    in_context=True,
+    n_samples=CONSENSUS_SAMPLES,
+):
+    """Re-rank candidates with several LLMs pooled by rag.consensus.
+
+    Each LLM sees the candidates ``n_samples`` times in a different seeded order, which
+    gives distinct samples at temperature 0 and cancels position bias. Returns
+    ``(docs, accepted)``: [] when the consensus rejects every candidate, otherwise the
+    candidates best first with consensus scores in ``doc.metadata``
+    (``consensus_decision == "review"`` marks a mapping a person should check).
+    """
+    key_docs = {}
+    candidates = []
+    for doc in top_candidates:
+        key = candidate_key(doc)
+        candidates.append((key, create_document_string(doc)))
+        key_docs.setdefault(key, doc)
+    keys = list(key_docs)
+    if not keys:
+        return [], False
+    label_index = consensus.build_label_index(candidates)
+    documents = list(dict.fromkeys(label for _, label in candidates))
+    ranking_prompt = generate_ranking_prompt(
+        query=query, domain=domain, in_context=in_context, documents=documents
+    )
+    link_prediction_prompt = generate_link_prediction_prompt(
+        query, documents, domain=domain, in_context=in_context
+    )
+
+    ballots = [consensus.signal_ballot("lexical", consensus.lexical_scores(query, candidates))]
+    retrieval_scores = {}
+    for doc in top_candidates:
+        score = doc.metadata.get("score")
+        if isinstance(score, (int, float)):
+            key = candidate_key(doc)
+            retrieval_scores[key] = max(retrieval_scores.get(key, 0.0), float(score))
+    if retrieval_scores:
+        ballots.append(consensus.signal_ballot("retrieval", retrieval_scores))
+
+    for llm_name in llm_names:
+        model = LLMManager.get_instance(llm_name)
+        if model is None:
+            logger.warning(f"Consensus: LLM '{llm_name}' is not available; skipped")
+            continue
+        for sample in range(n_samples):
+            shuffled = list(documents)
+            if sample:
+                random.Random(f"{query}|{sample}").shuffle(shuffled)
+            for prompt, to_ballot in (
+                (ranking_prompt, consensus.ballot_from_ranking),
+                (link_prediction_prompt, consensus.ballot_from_link_prediction),
+            ):
+                results = get_llm_results(
+                    prompt=prompt, query=query, documents=shuffled, llm=model, llm_name=llm_name
+                )
+                ballot = to_ballot(llm_name, results, label_index)
+                # a failed call is not a "none of these" vote
+                if ballot.answered:
+                    ballots.append(ballot)
+
+    result = consensus.aggregate(
+        ballots,
+        keys,
+        reliability=_consensus_reliability(),
+        accept_threshold=CONSENSUS_ACCEPT_THRESHOLD,
+        min_agreement=CONSENSUS_MIN_AGREEMENT,
+    )
+    _log_consensus_ballots(query, domain, candidates, ballots)
+    logger.info(
+        f"Consensus for {query}: decision={result.decision} confidence={result.confidence:.3f} "
+        f"agreement={result.agreement:.2f} none={result.null_probability:.2f} "
+        f"weights={result.model_weights} ranking={result.ranking[:3]}"
+    )
+    if result.decision == "reject":
+        return [], False
+    ranked_docs = []
+    for key, probability in result.ranking:
+        doc = key_docs[key]
+        doc.metadata["belief_score"] = probability
+        doc.metadata["consensus_confidence"] = result.confidence
+        doc.metadata["consensus_decision"] = result.decision
+        ranked_docs.append(doc)
+    return ranked_docs, result.decision == "accept"
+
+
 def pass_to_chat_llm_chain(
     query,
     top_candidates,
@@ -1199,6 +1338,16 @@ def pass_to_chat_llm_chain(
     logger.info(
         f"pass_to_chat_llm_chain for query={query} with top_candidates={top_candidates}"
     )
+    if CONSENSUS_LLMS:
+        # multi-LLM consensus replaces the single-LLM belief averaging below;
+        # the LLMs come from param.CONSENSUS_LLMS (llm_name and threshold are not used)
+        try:
+            return consensus_rank(
+                query, top_candidates, CONSENSUS_LLMS, domain=domain, in_context=in_context
+            )
+        except Exception as e:
+            logger.error(f"Error in consensus ranking: {e}", exc_info=True)
+            return [], False
     try:
         try:
             model = LLMManager.get_instance(llm_name)
