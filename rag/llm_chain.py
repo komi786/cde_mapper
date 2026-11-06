@@ -29,6 +29,8 @@ from .param import (
     CONSENSUS_LOG_FILE,
     CONSENSUS_ACCEPT_THRESHOLD,
     CONSENSUS_MIN_AGREEMENT,
+    OMOP_DOMAINS,
+    DOMAIN_ALIASES,
 )
 from .py_model import QueryDecomposedModel, sanitize_keys
 from .manager import LLMManager, ExampleSelectorManager
@@ -524,7 +526,7 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                                 Extract the following elements from each clinical query:
 
                                 - **domain**: OMOP domain. Must be exactly one of:  
-                                [person, condition_occurrence, drug_exposure, measurement, observation, procedure_occurrence, device_exposure, visit_occurrence, observation_period]
+                                [__DOMAIN_LIST__]
 
                                 - **base_entity**: The main clinical concept (e.g., drug, condition, measurement).  
                                 *IMPORTANT:* Only include the standardized term for the entity (never include context, qualifiers, or descriptors like dosage, time, or “other”).  
@@ -557,7 +559,7 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
 
                                 ```json
                                 {{
-                                    "domain": [],
+                                    "domain": "",
                                     "base_entity": "",
                                     "additional_entities": [],
                                     "categories": null,
@@ -565,6 +567,7 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                                     "visit": ""
                                 }}
                             """
+            base_prompt = base_prompt.replace("__DOMAIN_LIST__", ", ".join(OMOP_DOMAINS))
             final_prompt = (
                 SystemMessagePromptTemplate.from_template(base_prompt)
                 + few_shot_prompt
@@ -633,7 +636,22 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
         return None
 
 
+def normalize_domain(domain):
+    """Map an extracted domain onto OMOP_DOMAINS (aliases, list output, casing)."""
+    if isinstance(domain, (list, tuple)):
+        domain = domain[0] if domain else None
+    if not isinstance(domain, str) or not domain.strip():
+        return domain
+    key = domain.strip().lower()
+    key = DOMAIN_ALIASES.get(key, key)
+    if key not in OMOP_DOMAINS:
+        logger.warning(f"Extracted domain '{domain}' is not an allowed OMOP domain")
+    return key
+
+
 def validate_result(result: Dict) -> Dict:
+    if "domain" in result:
+        result["domain"] = normalize_domain(result["domain"])
     if isinstance(result.get("additional_entities"), str):
         result["additional_entities"] = [result["additional_entities"]]
     if isinstance(result.get("additional_entities"), dict):

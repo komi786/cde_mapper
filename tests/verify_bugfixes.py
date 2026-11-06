@@ -3,6 +3,7 @@
 Run from an empty working directory: python verify_fixes.py <repo_path>
 """
 import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -189,6 +190,41 @@ for in_context in (True, False):
               "QUERY_X" in text and "DOC_Y" in text and "{documents}" not in text, text[-300:])
         if in_context:
             check(f"B2 {name} few-shot examples rendered", "EXAMPLE_IN" in text and "EXAMPLE_OUT" in text)
+
+# ---------------- D1 extraction domains ----------------
+nd = llm_chain.normalize_domain
+check("D1 aliases map to OMOP tables",
+      [nd("condition_era"), nd("Visit"), nd(["drug"]), nd("visit_occurance"), nd("observations")]
+      == ["condition_occurrence", "visit_occurrence", "drug_exposure", "visit_occurrence", "observation"])
+check("D1 allowed domain kept", nd("note_nlp") == "note_nlp" and nd("specimen") == "specimen")
+check("D1 validate_result normalises domain", llm_chain.validate_result({"domain": ["Condition"]})["domain"] == "condition_occurrence")
+with open(os.path.join(REPO, "rag", "llm_chain.py")) as f:
+    src = f.read()
+check("D1 prompt domain list comes from param", "__DOMAIN_LIST__" in src and "observation, procedure_occurrence, device_exposure, visit_occurrence, observation_period]" not in src)
+
+# ---------------- T2 template clean-up script ----------------
+spec = importlib.util.spec_from_file_location("clean_tpl", os.path.join(REPO, "scripts", "clean_mapping_templates.py"))
+clean_tpl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(clean_tpl)
+q, c = clean_tpl.parse_choice_input("Query, ckd, Candidate terms: \"['chronic kidney disease. ', 'x. It has semantic type LOINC']\"")
+check("T2 old input layout parsed", q == "ckd" and c is not None and len(c) == 2, (q, c))
+q2, c2 = clean_tpl.parse_choice_input(clean_tpl.render_choice_input("relevance", "ckd", ["a", "b"]))
+check("T2 runtime layouts round-trip", (q2, c2) == ("ckd", ["a", "b"]), (q2, c2))
+cands = [clean_tpl.clean_candidate(x) for x in c]
+check("T2 candidate suffix/period stripped", cands == ["chronic kidney disease", "x"], cands)
+check("T2 answer grounded despite period", clean_tpl.ground_answer("Chronic kidney disease.", cands)[0] == "chronic kidney disease")
+section = {"all": [{"input": "Input: q\nCandidate terms: ['a', 'b']",
+                    "output": [{"answer": "a", "score": 3}, {"answer": "a.", "score": 9}, {"answer": "zz", "score": 0}]}]}
+clean_tpl.clean_choice_examples(section, "ranking", [])
+out = section["all"][0]
+check("T2 duplicate answer keeps strongest score", [o["score"] for o in out["output"] if o["answer"] == "a"] == [9], out)
+check("T2 ungrounded answer added to candidates", "'zz'" in out["input"], out["input"])
+check("T2 condition_era remapped by concept",
+      [clean_tpl.remap_domain({"domain": "condition_era", "base_entity": b})[0]
+       for b in ("Family history of diabetes", "Cardiac pacemaker", "Diabetes mellitus")]
+      == ["observation", "device_exposure", "condition_occurrence"])
+check("T2 real observation_period kept",
+      clean_tpl.remap_domain({"domain": "observation_period", "base_entity": "research study follow-up"})[0] == "observation_period")
 
 # ---------------- B10 map_data alignment ----------------
 stub("rag.vector_index", update_compressed_merger_retriever=None, update_merger_retriever=None)

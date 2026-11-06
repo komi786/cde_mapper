@@ -28,6 +28,41 @@ MODEL_NAME = 'llama3.1'   #'gpt-4o-mini'
 # MAPPING_CACHE_FILE = f"../data/output/mapping_{MODEL_NAME}.csv"
 # DB_PATH = '/workspace/rag_pipeline/db/llama_mapping_bm25.csv'
 TOPK = 10
+
+# Target domains for the extraction step (OMOP CDM v5.4 tables). Single source of truth for the
+# extraction prompt, output validation and scripts/clean_mapping_templates.py. A FHIR resource
+# option may be added later; keep domain names out of hard-coded prompts.
+OMOP_DOMAINS = [
+    "person",
+    "visit_occurrence",
+    "visit_detail",
+    "condition_occurrence",
+    "drug_exposure",
+    "procedure_occurrence",
+    "device_exposure",
+    "measurement",
+    "observation",
+    "observation_period",
+    "death",
+    "specimen",
+    "note_nlp",
+]
+# Spellings LLMs/examples produce, mapped to OMOP_DOMAINS.
+DOMAIN_ALIASES = {
+    "condition": "condition_occurrence",
+    "condition_era": "condition_occurrence",
+    "condition_occurence": "condition_occurrence",
+    "drug": "drug_exposure",
+    "drug_era": "drug_exposure",
+    "procedure": "procedure_occurrence",
+    "device": "device_exposure",
+    "device_era": "device_exposure",
+    "visit": "visit_occurrence",
+    "visit_occurance": "visit_occurrence",
+    "observations": "observation",
+    "demographics": "person",
+    "family history": "observation",
+}
 CHAT_HISTORY_FILE = f"data/output/chat_history{MODEL_NAME}.pkl"
 LEARNING_RATE = 1e-5
 DOCUMENT_PATH = f"{DATA_DIR}/output/bm25docs.pkl"

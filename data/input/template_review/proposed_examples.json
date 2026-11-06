@@ -1,0 +1,45 @@
+{
+    "_status": "DRAFT for review - not read by the pipeline. Approved entries are moved into mapping_rules.all.example_output (output as a JSON string, same keys/order as existing examples).",
+    "specimen": [
+        {"input": "type of blood sample,categorical values: 1=serum|2=plasma|3=whole blood",
+         "output": {"domain": "specimen", "base_entity": "Blood specimen", "additional_entities": ["specimen type"], "categories": ["serum", "plasma", "whole blood"], "unit": null, "visit": null}},
+        {"input": "urine sample collected,categorical values: 1=yes|0=no, visit: baseline",
+         "output": {"domain": "specimen", "base_entity": "Urine specimen", "additional_entities": ["collected"], "categories": ["yes", "no"], "unit": null, "visit": "Baseline time"}},
+        {"input": "number of serum aliquots stored in biobank",
+         "output": {"domain": "specimen", "base_entity": "Serum specimen", "additional_entities": ["number of aliquots", "biobank storage"], "categories": null, "unit": null, "visit": null}},
+        {"input": "anatomic site of tissue biopsy,categorical values: 1=myocardium|2=skeletal muscle|3=skin",
+         "output": {"domain": "specimen", "base_entity": "Biopsy specimen", "additional_entities": ["anatomic site"], "categories": ["myocardium", "skeletal muscle", "skin"], "unit": null, "visit": null}},
+        {"input": "storage temperature of plasma sample, unit: (°C)",
+         "output": {"domain": "specimen", "base_entity": "Plasma specimen", "additional_entities": ["storage temperature"], "categories": null, "unit": "°C", "visit": null}},
+        {"input": "DNA sample available,categorical values: 1=yes|0=no",
+         "output": {"domain": "specimen", "base_entity": "Deoxyribonucleic acid specimen", "additional_entities": ["available"], "categories": ["yes", "no"], "unit": null, "visit": null}}
+    ],
+    "visit_detail": [
+        {"input": "date of ICU admission, unit: (dd/mm/yyyy)",
+         "output": {"domain": "visit_detail", "base_entity": "Intensive care unit", "additional_entities": ["admission date"], "categories": null, "unit": "dd/mm/yyyy", "visit": null}},
+        {"input": "ICU length of stay, unit: (days)",
+         "output": {"domain": "visit_detail", "base_entity": "Intensive care unit", "additional_entities": ["length of stay"], "categories": null, "unit": "days", "visit": null}},
+        {"input": "transferred to coronary care unit during hospitalisation,categorical values: 1=yes|0=no",
+         "output": {"domain": "visit_detail", "base_entity": "Coronary care unit", "additional_entities": ["transfer", "during hospitalization"], "categories": ["yes", "no"], "unit": null, "visit": null}},
+        {"input": "date of discharge from intensive care",
+         "output": {"domain": "visit_detail", "base_entity": "Intensive care unit", "additional_entities": ["discharge date"], "categories": null, "unit": null, "visit": null}},
+        {"input": "ward at admission,categorical values: 1=cardiology|2=internal medicine|3=intensive care",
+         "output": {"domain": "visit_detail", "base_entity": "Hospital ward", "additional_entities": ["at admission"], "categories": ["cardiology", "internal medicine", "intensive care"], "unit": null, "visit": null}},
+        {"input": "time spent in emergency department before ward admission, unit: (hours)",
+         "output": {"domain": "visit_detail", "base_entity": "Emergency department", "additional_entities": ["length of stay", "before ward admission"], "categories": null, "unit": "hours", "visit": null}}
+    ],
+    "note_nlp": [
+        {"input": "LVEF extracted from echocardiography report (NLP), unit: (%)",
+         "output": {"domain": "note_nlp", "base_entity": "Left ventricular ejection fraction", "additional_entities": ["echocardiography report", "natural language processing"], "categories": null, "unit": "%", "visit": null}},
+        {"input": "heart failure mentioned in discharge letter (text mining),categorical values: 1=yes|0=no",
+         "output": {"domain": "note_nlp", "base_entity": "Heart failure", "additional_entities": ["discharge letter", "text mining"], "categories": ["yes", "no"], "unit": null, "visit": null}},
+        {"input": "smoking status derived from clinical notes,categorical values: 1=current|2=former|3=never",
+         "output": {"domain": "note_nlp", "base_entity": "Smoking status", "additional_entities": ["clinical notes", "natural language processing"], "categories": ["current", "former", "never"], "unit": null, "visit": null}},
+        {"input": "NYHA class extracted from clinical notes,categorical values: 1=I|2=II|3=III|4=IV",
+         "output": {"domain": "note_nlp", "base_entity": "New York Heart Association classification", "additional_entities": ["clinical notes", "natural language processing"], "categories": ["class I", "class II", "class III", "class IV"], "unit": null, "visit": null}},
+        {"input": "negated mention of atrial fibrillation in ECG report (NLP)",
+         "output": {"domain": "note_nlp", "base_entity": "Atrial fibrillation", "additional_entities": ["ECG report", "negated", "natural language processing"], "categories": null, "unit": null, "visit": null}},
+        {"input": "medication names extracted from discharge summary",
+         "output": {"domain": "note_nlp", "base_entity": "Medication", "additional_entities": ["discharge summary", "natural language processing"], "categories": null, "unit": null, "visit": null}}
+    ]
+}
