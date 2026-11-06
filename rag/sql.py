@@ -13,6 +13,9 @@ def best_string_match(query: str, candidates: list, threshold: float = 90.0, ind
     if not query or not candidates:
         return None
     # Normalize candidates (optional, but can improve matching for your use case)
+    candidates = [c for c in candidates if isinstance(c[index], str)]
+    if not candidates:
+        return None
     candidate_strings = [c[index].strip().lower() for c in candidates]
     print(f"candidate_strings={candidate_strings}")
     query = query.strip().lower()
@@ -35,7 +38,7 @@ class DataManager:
         if initial_json and self.is_table_empty():
             print(f"Table empty: initializing with {initial_json}")
             result = self.insert_mapping_bulk_json(initial_json)
-            # print(result)
+            print(result.get("message"))
     def is_table_empty(self) -> bool:
             self.cursor.execute("SELECT COUNT(*) FROM concept_mappings")
             count = self.cursor.fetchone()[0]
@@ -90,28 +93,50 @@ class DataManager:
             if "database_data" not in data or not isinstance(data["database_data"], list):
                 return {"status": "error", "message": "JSON must contain a 'database_data' list."}
             raw_mappings = data["database_data"]
-            # Deduplicate: create a set of tuples for unique fields
+            # One bad row used to abort the whole seed (``None.strip()``), leaving the cache
+            # empty on every run. Skip and report invalid rows instead.
             seen = set()
             unique_mappings = []
-            for entry in raw_mappings:
-                # Only consider the relevant fields for deduplication
-                dedup_tuple = (
-                    entry.get("variable_label"),
-                    entry.get("standard_label"),
-                    entry.get("concept_code"),
-                    entry.get("omop_id")
-                )
-
-                if dedup_tuple not in seen:
-                    seen.add(dedup_tuple)
-                    unique_mappings.append({
-                        "variable_name": entry.get("variable_label").strip().lower(),
-                        "standard_label": entry.get("standard_label").strip().lower(),
-                        "concept_code": entry.get("code"),
-                        "omop_id": entry.get("omop_id"),
-                    })
-            self.insert_many(unique_mappings)
-            return {"status": "success", "message": f"Bulk insert completed. {len(unique_mappings)} unique rows inserted."}
+            skipped = []
+            for i, entry in enumerate(raw_mappings):
+                if not isinstance(entry, dict):
+                    skipped.append((i, "not an object"))
+                    continue
+                label = entry.get("variable_label")
+                standard_label = entry.get("standard_label")
+                omop_id = entry.get("omop_id")
+                code = entry.get("code")
+                if not isinstance(label, str) or not label.strip():
+                    skipped.append((i, "empty variable_label"))
+                    continue
+                if not isinstance(standard_label, str) or not standard_label.strip():
+                    skipped.append((i, "empty standard_label"))
+                    continue
+                if omop_id in (None, "", "na") or str(standard_label).strip().lower() == "na":
+                    skipped.append((i, "no omop_id"))  # "no mapping" must not be cached as an answer
+                    continue
+                variable_name = label.strip().lower()
+                if variable_name in seen:
+                    continue  # variable_name is UNIQUE: first row wins, as before
+                seen.add(variable_name)
+                unique_mappings.append({
+                    "variable_name": variable_name,
+                    "standard_label": standard_label.strip().lower(),
+                    "concept_code": "".join(code.split()) if isinstance(code, str) else code,
+                    "omop_id": omop_id,
+                })
+            statuses = [self.insert_mapping(**m)["status"] for m in unique_mappings]
+            inserted = statuses.count("success")
+            errors = statuses.count("error")
+            for i, reason in skipped:
+                print(f"Skipped database_data[{i}]: {reason}")
+            return {
+                "status": "success" if not errors else "partial",
+                "message": f"Bulk insert completed. {inserted} rows inserted, "
+                f"{len(skipped)} invalid rows skipped, {errors} errors.",
+                "inserted": inserted,
+                "skipped": skipped,
+            }
         except Exception as e:
             return {"status": "error", "message": str(e)}
 

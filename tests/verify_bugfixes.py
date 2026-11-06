@@ -252,5 +252,22 @@ except ValueError as e:
     check("B9 missing docs raises clear error", "document" in str(e).lower(), str(e))
 check("B9 nothing deleted when docs missing", deleted == [])
 
+# T1: one invalid row (null standard_label) used to abort the whole cache seed
+sql = importlib.import_module("rag.sql")
+with open("seed_template.json", "w") as f:
+    json.dump({"database_data": [
+        {"variable_label": "yes", "code": "loinc:la33-6", "standard_label": "yes", "omop_id": 45877994},
+        {"variable_label": "", "code": "", "standard_label": None, "omop_id": 45769656},
+        {"variable_label": "untraceable", "code": "na", "standard_label": "na", "omop_id": None},
+        {"variable_label": " gram", "code": "ucum:\tg", "standard_label": "gram", "omop_id": 8504},
+    ]}, f)
+if os.path.exists("seed.db"):
+    os.remove("seed.db")
+seed_db = sql.DataManager("seed.db", initial_json="seed_template.json")
+seeded = seed_db.cursor.execute("SELECT variable_name, concept_code FROM concept_mappings ORDER BY id").fetchall()
+check("T1 cache seeds valid rows despite a null label", seeded == [("yes", "loinc:la33-6"), ("gram", "ucum:g")], seeded)
+check("T1 best_string_match ignores null labels", sql.best_string_match("x", [(1, "a", None)], index=2) is None)
+seed_db.close_connection()
+
 print(f"\n{len(failures)} failure(s)" + (": " + ", ".join(failures) if failures else ""))
 sys.exit(1 if failures else 0)

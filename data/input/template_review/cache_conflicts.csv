@@ -1,0 +1,372 @@
+label,omop_id,standard_label,code,rows,kept,rule
+male,45880669,male,loinc:la2-8,2,no,"ambiguous, removed from cache"
+male,8507,male,loinc:la2-8,2,no,"ambiguous, removed from cache"
+female,45878463,female,loinc:la3-6,2,no,"ambiguous, removed from cache"
+female,8532,female,loinc:la3-6,2,no,"ambiguous, removed from cache"
+heart failure,316139,heart failure,snomed:84114007,1,no,"ambiguous, removed from cache"
+heart failure,1177390,heart failure,loinc:lp269425-7,1,no,"ambiguous, removed from cache"
+yes,45877994,yes,loinc:la33-6,2,yes,exact label match
+yes,45878245,no,loinc:la32-8,1,no,exact label match
+yes,742437,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: сut down the amount of time you spent on work or other activities: 1 (yes)",omop:omop5181649,1,no,exact label match
+yes,742440,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: accomplished less than you would likes: 1 (yes)",omop:omop5181652,1,no,exact label match
+yes,742444,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: were limited in the kind of work or other activities: 1 (yes)",omop:omop5181655,1,no,exact label match
+yes,742447,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: had difficulty performing the work or other activities: 1 (yes)",omop:omop5181658,1,no,exact label match
+yes,742450,"mos sf-36 role emotional: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of any emotional problems: cut down the amount of time you spent on work or other activities: 1 (yes)",omop:omop5181661,1,no,exact label match
+yes,742453,"mos sf-36 role emotional: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of any emotional problems: accomplished less than you would like: 1 (yes)",omop:omop5181664,1,no,exact label match
+yes,742456,"mos sf-36 role emotional: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of any emotional problems: didn't do work or other activities as carefully as usual: 1 (yes)",omop:omop5181667,1,no,exact label match
+yes,4241442,stable,snomed:58158008,1,no,exact label match
+yes,45878303,yes,loinc:la6112-2,1,no,exact label match
+yes,36309332,current smoker,loinc:la20356-4,1,no,exact label match
+no,45878245,no,loinc:la32-8,3,yes,exact label match
+no,45877994,yes,loinc:la33-6,1,no,exact label match
+no,742438,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: сut down the amount of time you spent on work or other activities: 2 (no)",omop:omop5181650,1,no,exact label match
+no,742441,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: accomplished less than you would likes: 2 (no)",omop:omop5181653,1,no,exact label match
+no,742445,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: were limited in the kind of work or other activities: 2 (no)",omop:omop5181656,1,no,exact label match
+no,742448,"mos sf-36 role physical: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of your physical health: had difficulty performing the work or other activities: 2 (no)",omop:omop5181659,1,no,exact label match
+no,742451,"mos sf-36 role emotional: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of any emotional problems: cut down the amount of time you spent on work or other activities: 2 (no)",omop:omop5181662,1,no,exact label match
+no,742454,"mos sf-36 role emotional: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of any emotional problems: accomplished less than you would like: 2 (no)",omop:omop5181665,1,no,exact label match
+no,742457,"mos sf-36 role emotional: during the past 4 weeks, have you had following problem with your work or other regular daily activities as a result of any emotional problems: didn't do work or other activities as carefully as usual: 2 (no)",omop:omop5181668,1,no,exact label match
+no,45883034,unstable,loinc:la14123-6,1,no,exact label match
+no,45880618,no,loinc:la6111-4,1,no,exact label match
+no,45879404,never smoker,loinc:la18978-9,1,no,exact label match
+date of diagnosis,40766651,date of diagnosis,loinc:63931-0,2,yes,exact label match
+date of diagnosis,4160852,date of diagnosis,snomed:432213005,1,no,exact label match
+heart failure with reduced ejection fraction,45766164,heart failure with reduced ejection fraction,snomed:703272007,1,no,"ambiguous, removed from cache"
+heart failure with reduced ejection fraction,442310,heart failure with reduced ejection fraction,snomed:703272007,1,no,"ambiguous, removed from cache"
+heart failure with mildly reduced ejection fraction,40486933,heart failure with normal ejection fraction,snomed:446221000,1,no,"ambiguous, removed from cache"
+heart failure with mildly reduced ejection fraction,37311948,heart failure with mid range ejection fraction,snomed:788950000,1,no,"ambiguous, removed from cache"
+heart failure with preserved ejection fraction,37311948,heart failure with mid range ejection fraction,snomed:788950000,1,no,"ambiguous, removed from cache"
+heart failure with preserved ejection fraction,40486933,heart failure with normal ejection fraction,snomed:446221000,1,no,"ambiguous, removed from cache"
+date,4260905,date,snomed:410672004,1,no,"ambiguous, removed from cache"
+date,4026205,date,snomed:227423000,1,no,"ambiguous, removed from cache"
+myocardial infarction,4329847,myocardial infarction,snomed:22298006,1,yes,exact label match
+myocardial infarction,3404781,acute myocardial infarction,snomed:57054005,1,no,exact label match
+coronary artery bypass graft,40282808,coronary artery bypass graft,snomed:119563008,1,no,"ambiguous, removed from cache"
+coronary artery bypass graft,4336464,coronary artery bypass graft,snomed:232717009,1,no,"ambiguous, removed from cache"
+permanent,4232691,permanent atrial fibrillation,snomed:440028005,1,no,exact label match
+permanent,4238885,permanent,snomed:6934004,1,yes,exact label match
+other,9177,other,snomed:74964007,3,yes,exact label match
+other,45884953,with other than above,loinc:la6448-0,1,no,exact label match
+moderate,37165778,moderate,snomed:1255665007,2,yes,exact label match
+moderate,4193588,moderate chronic obstructive pulmonary disease,snomed:313297008,1,no,exact label match
+moderate,742523,"mos sf-36 social functioning: during the past 4 weeks, to what extent has your physical health or emotional problems interfered with your normal social activities with family, friends, neighbors, or groups: 3 (moderately)",omop:omop5181735,1,no,exact label match
+moderate,742536,mos sf-36 bodily pain: how much bodily pain have you had during the past 4 weeks: 4 (moderate),omop:omop5181748,1,no,exact label match
+moderate,742543,"mos sf-36 bodily pain: during the past 4 weeks, how much did pain interfere with your normal work (including both work outside the home and housework): 3 (moderately)",omop:omop5181754,1,no,exact label match
+severe,4087703,severe,snomed:24484000,2,yes,exact label match
+severe,4209097,severe chronic obstructive pulmonary disease,snomed:313299006,1,no,exact label match
+severe,742537,mos sf-36 bodily pain: how much bodily pain have you had during the past 4 weeks: 5 (severe),omop:omop5181749,1,no,exact label match
+malignant neoplasm,36310086,malignant neoplasm,loinc:la25513-5,1,no,"ambiguous, removed from cache"
+malignant neoplasm,37153816,malignant neoplasm,snomed:1240414004,1,no,"ambiguous, removed from cache"
+current smoker,36309332,current smoker,loinc:la20356-4,2,yes,exact label match
+current smoker,4034855,current,snomed:15240007,1,no,exact label match
+never,45879404,never smoker,loinc:la18978-9,2,no,"ambiguous, removed from cache"
+never,45878245,no,loinc:la32-8,2,no,"ambiguous, removed from cache"
+never,742464,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel full of pep: 6 (none of the time),omop:omop5181675,1,no,"ambiguous, removed from cache"
+never,742491,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a very nervous person: 6 (none of the time),omop:omop5181703,1,no,"ambiguous, removed from cache"
+never,742498,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt so down in the dumps that nothing could cheer you up: 6 (none of the time),omop:omop5181710,1,no,"ambiguous, removed from cache"
+never,742505,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt calm and peaceful: 6 (none of the time),omop:omop5181717,1,no,"ambiguous, removed from cache"
+never,742471,mos sf-36 vitality: how much of the time during the past 4 weeks did you have a lot of energy: 6 (none of the time),omop:omop5181682,1,no,"ambiguous, removed from cache"
+never,742512,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt downhearted and blue: 6 (none of the time),omop:omop5181724,1,no,"ambiguous, removed from cache"
+never,742477,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel worn out: 6 (none of the time),omop:omop5181689,1,no,"ambiguous, removed from cache"
+never,742519,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a happy person: 6 (none of the time),omop:omop5181731,1,no,"ambiguous, removed from cache"
+never,742484,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel tired: 6 (none of the time),omop:omop5181696,1,no,"ambiguous, removed from cache"
+never,742531,"mos sf-36 social functioning: during the past 4 weeks, how much of the time has your physical health or emotional problems interfered with your social activities (like visiting with friends, relatives, etc.): 5 (none of the time)",omop:omop5181743,1,no,"ambiguous, removed from cache"
+never,45876662,never,loinc:la6270-8,1,no,"ambiguous, removed from cache"
+never,763692,never,snomed:444841000124107,1,no,"ambiguous, removed from cache"
+pack years,4151768,pack years,snomed:315609007,1,yes,exact label match
+pack years,9448,year,ucum:a,1,no,exact label match
+history of hospitalization,3019044,history of hospitalization,loinc:11337-3,1,no,"ambiguous, removed from cache"
+history of hospitalization,1030615,history of hospitalization,loinc:lp72712-0,1,no,"ambiguous, removed from cache"
+hospital stay duration,1014202,hospital stay duration,loinc:lp193947-1,1,no,"ambiguous, removed from cache"
+hospital stay duration,46236995,hospital stay duration,loinc:78033-8,1,no,"ambiguous, removed from cache"
+reason for hospitalization,36305514,reason for hospitalization,loinc:86947-9,1,no,"ambiguous, removed from cache"
+reason for hospitalization,134057,reason for hospitalization,loinc:86947-9,1,no,"ambiguous, removed from cache"
+reason for hospitalization,4161014,reason for hospitalization,loinc:86947-9,1,no,"ambiguous, removed from cache"
+systolic blood pressure,3004249,systolic blood pressure,loinc:8480-6,1,no,"ambiguous, removed from cache"
+systolic blood pressure,4152194,systolic blood pressure,snomed:271649006,1,no,"ambiguous, removed from cache"
+diastolic blood pressure,3012888,diastolic blood pressure,loinc:8462-4,1,no,"ambiguous, removed from cache"
+diastolic blood pressure,4154790,diastolic blood pressure,snomed:271650006,1,no,"ambiguous, removed from cache"
+body weight,3025315,body weight,loinc:29463-7,1,no,"ambiguous, removed from cache"
+body weight,1003901,body weight,loinc:lp29703-3,1,no,"ambiguous, removed from cache"
+heart rate,3027018,heart rate,loinc:8867-4,2,yes,exact label match
+heart rate,4239408,heart rate,snomed:364075005,1,no,exact label match
+heart rate,1004025,heart rate,loinc:lp29713-2,1,no,exact label match
+1/min,8541,per minute,ucum:/min,1,no,"ambiguous, removed from cache"
+1/min,8483,counts per minute,ucum:{counts}/min,1,no,"ambiguous, removed from cache"
+q-t interval corrected,3026258,q-t interval corrected,loinc:8636-3,1,no,"ambiguous, removed from cache"
+q-t interval corrected,37067227,q-t interval corrected,loinc:lp31071-1,1,no,"ambiguous, removed from cache"
+none,45878245,no,loinc:la32-8,1,no,exact label match
+none,45878582,none,loinc:la137-2,1,yes,exact label match
+mild,4116992,mild,snomed:255604002,2,yes,exact label match
+mild,742535,mos sf-36 bodily pain: how much bodily pain have you had during the past 4 weeks: 3 (mild),omop:omop5181747,1,no,exact label match
+mild,4196712,mild chronic obstructive pulmonary disease,snomed:313296004,1,no,exact label match
+beta blocking agents,21601664,beta blocking agents,atc:c07,1,no,"ambiguous, removed from cache"
+beta blocking agents,21601665,beta blocking agents,atc:c07a,1,no,"ambiguous, removed from cache"
+"ace inhibitors, plain",21601783,"ace inhibitors, plain",atc:c09a,1,no,"ambiguous, removed from cache"
+"ace inhibitors, plain",21601784,"ace inhibitors, plain",atc:c09aa,1,no,"ambiguous, removed from cache"
+angiotensin ii receptor blockers (arbs) plain,21601823,angiotensin ii receptor blockers (arbs) plain,atc:c09ca,1,no,"ambiguous, removed from cache"
+angiotensin ii receptor blockers (arbs) plain,21601822,angiotensin ii receptor blockers (arbs) plain,atc:c09c,1,no,"ambiguous, removed from cache"
+antithrombotic agents,21600961,antithrombotic agents,atc:b01a,1,no,"ambiguous, removed from cache"
+antithrombotic agents,21600960,antithrombotic agents,atc:b01,1,no,"ambiguous, removed from cache"
+u/l,8645,unit per liter,ucum:[u]/l,1,no,"ambiguous, removed from cache"
+u/l,8923,international unit per liter,ucum:[iu]/l,1,no,"ambiguous, removed from cache"
+g/l,8636,gram per liter,ucum:g/l,2,no,"ambiguous, removed from cache"
+g/l,9444,billion per liter,ucum:10*9/l,1,no,"ambiguous, removed from cache"
+bpm,8541,per minute,ucum:/min,1,no,"ambiguous, removed from cache"
+bpm,8483,counts per minute,ucum:{counts}/min,1,no,"ambiguous, removed from cache"
+echocardiography,45876598,echocardiography,loinc:la7215-2,2,yes,exact label match
+echocardiography,4230911,echocardiography,snomed:40701008,1,no,exact label match
+pmol/l,8729,picomole per liter,ucum:pmol/l,1,no,"ambiguous, removed from cache"
+pmol/l,9630,picomole per liter,ucum:pmol/l,1,no,"ambiguous, removed from cache"
+history of event within 5 years,1340225,history of event within 5 years,omop:omop5165880,1,no,"ambiguous, removed from cache"
+history of event within 5 years,134057,history of event within 5 years,omop:omop5165880,1,no,"ambiguous, removed from cache"
+date of admission,4161014,date of admission,snomed:399423000,1,no,"ambiguous, removed from cache"
+date of admission,36305514,date of admission,snomed:399423000,1,no,"ambiguous, removed from cache"
+disorder of cardiovascular system,134057,disorder of cardiovascular system,snomed:49601007,1,no,"ambiguous, removed from cache"
+disorder of cardiovascular system,1340225,disorder of cardiovascular system,snomed:49601007,1,no,"ambiguous, removed from cache"
+disorder of cardiovascular system,36305514,disorder of cardiovascular system,snomed:49601007,1,no,"ambiguous, removed from cache"
+excellent,4137085,excellent,snomed:425405005,1,yes,exact label match
+excellent,742547,"mos sf-36 general health: in general, would you say your health is: 1 (excellent)",omop:omop5181758,1,no,exact label match
+very good,763695,very good,snomed:444871000124104,1,yes,exact label match
+very good,742548,"mos sf-36 general health: in general, would you say your health is: 2 (very good)",omop:omop5181759,1,no,exact label match
+good,4047870,good,snomed:20572008,1,no,"ambiguous, removed from cache"
+good,742549,"mos sf-36 general health: in general, would you say your health is: 3 (good)",omop:omop5181760,1,no,"ambiguous, removed from cache"
+good,45876386,good,loinc:la8967-7,1,no,"ambiguous, removed from cache"
+transferrin receptor.soluble [mass/volume] in serum or plasma,3015399,transferrin receptor.soluble [mass/volume] in serum or plasma,loinc:30248-9,1,no,"ambiguous, removed from cache"
+transferrin receptor.soluble [mass/volume] in serum or plasma,3004789,transferrin receptor.soluble [mass/volume] in serum or plasma,loinc:3034-6,1,no,"ambiguous, removed from cache"
+mg/l,8751,milligram per liter,ucum:mg/l,1,no,"ambiguous, removed from cache"
+mg/l,8725,nanogram per liter,ucum:ng/l,1,no,"ambiguous, removed from cache"
+follow-up,4089050,follow-up visit,snomed:185389009,1,no,exact label match
+follow-up,45880098,follow-up,loinc:la9177-2,1,yes,exact label match
+hmg-coa reductase inhibitor,42536020,hmg-coa reductase inhibitor,snomed:734592007,1,no,"ambiguous, removed from cache"
+hmg-coa reductase inhibitor,21601855,hmg-coa reductase inhibitor,atc:c10aa,1,no,"ambiguous, removed from cache"
+class iv,4228881,new york heart association classification - class iv,snomed:422293003,1,no,"ambiguous, removed from cache"
+class iv,4228882,new york heart association classification - class iv,snomed:422293004,1,no,"ambiguous, removed from cache"
+class iv,4228883,new york heart association classification - class iv,snomed:422293005,1,no,"ambiguous, removed from cache"
+hfpef,40486933,heart failure with preserved ejection fraction,snomed:446221000,1,no,"ambiguous, removed from cache"
+hfpef,45877994,yes,loinc:la33-6,1,no,"ambiguous, removed from cache"
+visit independent,40766819,baseline time,loinc:64103-5,1,no,"ambiguous, removed from cache"
+visit independent,4160852,date of diagnosis,snomed:432213005,1,no,"ambiguous, removed from cache"
+obesity,433736,obesity,snomed:414916001,1,yes,exact label match
+obesity,437525,overweight,snomed:238131007,1,no,exact label match
+beats per minute,8483,counts per minute,ucum:{counts}/min,2,no,"ambiguous, removed from cache"
+beats per minute,8541,per minute,ucum:/min,1,no,"ambiguous, removed from cache"
+year,9448,year,ucum:a,2,no,"ambiguous, removed from cache"
+year,4119673,year,snomed:258707000,1,no,"ambiguous, removed from cache"
+never smoker,45879404,never smoker,loinc:la18978-9,1,yes,exact label match
+never smoker,763692,no,loinc:la32-8,1,no,exact label match
+former smoker,45883458,former smoker,loinc:la15920-4,1,yes,exact label match
+former smoker,36307819,former user,loinc:la28393-9,1,no,exact label match
+"""sulfonamides, plain""",21601517,"""sulfonamides, plain""",atc:c03ca,1,no,"ambiguous, removed from cache"
+"""sulfonamides, plain""",21601490,"""sulfonamides, plain""",atc:c03ba,1,no,"ambiguous, removed from cache"
+unknown,4129922,unknown,snomed:261665006,2,no,"ambiguous, removed from cache"
+unknown,45877986,unknown,loinc:la4489-6,2,no,"ambiguous, removed from cache"
+unknown,764572,don't know,snomed:456791000124100,1,no,"ambiguous, removed from cache"
+hypertension,45876622,hypertension,loinc:la7444-8,2,yes,exact label match
+hypertension,316866,hypertension,snomed:38341003,1,no,exact label match
+acute myocardial infarction,312327,acute myocardial infarction,snomed:57054005,2,yes,exact label match
+acute myocardial infarction,3404781,acute myocardial infarction,snomed:57054005,1,no,exact label match
+diuretics,21601461,diuretics,atc:c03,1,no,"ambiguous, removed from cache"
+diuretics,40779413,diuretics,loinc:lp18047-8,1,no,"ambiguous, removed from cache"
+other unit,9177,other,snomed:74964007,3,no,"ambiguous, removed from cache"
+other unit,8751,milligram per liter,ucum:mg/l,1,no,"ambiguous, removed from cache"
+other unit,8736,nanomole per liter,ucum:nmol/l,1,no,"ambiguous, removed from cache"
+lower limit of reference range,4294191,lower limit of reference range,snomed:385524004,1,no,"ambiguous, removed from cache"
+lower limit of reference range,3236719,lower limit of reference range,snomed:385524004,1,no,"ambiguous, removed from cache"
+other reason,45885208,other reason,loinc:la6535-4,1,yes,exact label match
+other reason,9177,other,snomed:74964007,1,no,exact label match
+blood,4226865,blood,snomed:87612001,1,no,"ambiguous, removed from cache"
+blood,45878416,blood,loinc:la17759-4,1,no,"ambiguous, removed from cache"
+date of procedure,4232096,date of procedure,snomed:439272007,1,no,"ambiguous, removed from cache"
+date of procedure,44804223,date of procedure,snomed:439272007,1,no,"ambiguous, removed from cache"
+days,36308753,days,loinc:la8999-0,1,yes,exact label match
+days,8512,day,ucum:d,1,no,exact label match
+"yes, very limited",742397,"mos sf-36 physical functioning: does your health now limit you in vigorous activities: 1 (yes, limited a lot)",omop:omop5181609,1,no,"ambiguous, removed from cache"
+"yes, very limited",742401,"mos sf-36 physical functioning: does your health now limit you in moderate activities: 1 (yes, limited a lot)",omop:omop5181613,1,no,"ambiguous, removed from cache"
+"yes, very limited",742405,"mos sf-36 physical functioning: does your health now limit you in lifting or carrying groceries: 1 (yes, limited a lot)",omop:omop5181617,1,no,"ambiguous, removed from cache"
+"yes, very limited",742409,"mos sf-36 physical functioning: does your health now limit you in climbing several flights of stairs: 1 (yes, limited a lot)",omop:omop5181621,1,no,"ambiguous, removed from cache"
+"yes, very limited",742413,"mos sf-36 physical functioning: does your health now limit you in climbing one flight of stairs: 1 (yes, limited a lot)",omop:omop5181625,1,no,"ambiguous, removed from cache"
+"yes, very limited",742417,"mos sf-36 physical functioning: does your health now limit you in bending, kneeling, or stooping: 1 (yes, limited a lot)",omop:omop5181629,1,no,"ambiguous, removed from cache"
+"yes, very limited",742421,"mos sf-36 physical functioning: does your health now limit you in walking more than a mile: 1 (yes, limited a lot)",omop:omop5181633,1,no,"ambiguous, removed from cache"
+"yes, very limited",742425,"mos sf-36 physical functioning: does your health now limit you in walking several blocks: 1 (yes, limited a lot)",omop:omop5181637,1,no,"ambiguous, removed from cache"
+"yes, very limited",742429,"mos sf-36 physical functioning: does your health now limit you in walking one block: 1 (yes, limited a lot)",omop:omop5181641,1,no,"ambiguous, removed from cache"
+"yes, very limited",742433,"mos sf-36 physical functioning: does your health now limit you in bathing or dressing yourself: 1 (yes, limited a lot)",omop:omop5181645,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742398,"mos sf-36 physical functioning: does your health now limit you in vigorous activities: 2 (yes, limited a little)",omop:omop5181610,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742402,"mos sf-36 physical functioning: does your health now limit you in moderate activities: 2 (yes, limited a little)",omop:omop5181614,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742406,"mos sf-36 physical functioning: does your health now limit you in lifting or carrying groceries: 2 (yes, limited a little)",omop:omop5181618,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742410,"mos sf-36 physical functioning: does your health now limit you in climbing several flights of stairs: 2 (yes, limited a little)",omop:omop5181622,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742414,"mos sf-36 physical functioning: does your health now limit you in climbing one flight of stairs: 2 (yes, limited a little)",omop:omop5181626,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742418,"mos sf-36 physical functioning: does your health now limit you in bending, kneeling, or stooping: 2 (yes, limited a little)",omop:omop5181630,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742422,"mos sf-36 physical functioning: does your health now limit you in walking more than a mile: 2 (yes, limited a little)",omop:omop5181634,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742426,"mos sf-36 physical functioning: does your health now limit you in walking several blocks: 2 (yes, limited a little)",omop:omop5181638,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742430,"mos sf-36 physical functioning: does your health now limit you in walking one block: 2 (yes, limited a little)",omop:omop5181642,1,no,"ambiguous, removed from cache"
+"yes, somewhat limited",742434,"mos sf-36 physical functioning: does your health now limit you in bathing or dressing yourself: 2 (yes, limited a little)",omop:omop5181646,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742399,"mos sf-36 physical functioning: does your health now limit you in vigorous activities: 3 (no, not limited at all)",omop:omop5181611,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742403,"mos sf-36 physical functioning: does your health now limit you in moderate activities: 3 (no, not limited at all)",omop:omop5181615,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742407,"mos sf-36 physical functioning: does your health now limit you in lifting or carrying groceries: 3 (no, not limited at all)",omop:omop5181619,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742411,"mos sf-36 physical functioning: does your health now limit you in climbing several flights of stairs: 3 (no, not limited at all)",omop:omop5181623,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742415,"mos sf-36 physical functioning: does your health now limit you in climbing one flight of stairs: 3 (no, not limited at all)",omop:omop5181627,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742419,"mos sf-36 physical functioning: does your health now limit you in bending, kneeling, or stooping: 3 (no, not limited at all)",omop:omop5181631,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742423,"mos sf-36 physical functioning: does your health now limit you in walking more than a mile: 3 (no, not limited at all)",omop:omop5181635,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742427,"mos sf-36 physical functioning: does your health now limit you in walking several blocks: 3 (no, not limited at all)",omop:omop5181639,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742431,"mos sf-36 physical functioning: does your health now limit you in walking one block: 3 (no, not limited at all)",omop:omop5181643,1,no,"ambiguous, removed from cache"
+"no, not limited at all",742435,"mos sf-36 physical functioning: does your health now limit you in bathing or dressing yourself: 3 (no, not limited at all)",omop:omop5181647,1,no,"ambiguous, removed from cache"
+not at all,742521,"mos sf-36 social functioning: during the past 4 weeks, to what extent has your physical health or emotional problems interfered with your normal social activities with family, friends, neighbors, or groups: 1 (not at all)",omop:omop5181733,1,no,"ambiguous, removed from cache"
+not at all,742541,"mos sf-36 bodily pain: during the past 4 weeks, how much did pain interfere with your normal work (including both work outside the home and housework): 1 (not at all)",omop:omop5181752,1,no,"ambiguous, removed from cache"
+a bit,742522,"mos sf-36 social functioning: during the past 4 weeks, to what extent has your physical health or emotional problems interfered with your normal social activities with family, friends, neighbors, or groups: 2 (slightly)",omop:omop5181734,1,no,"ambiguous, removed from cache"
+a bit,742542,"mos sf-36 bodily pain: during the past 4 weeks, how much did pain interfere with your normal work (including both work outside the home and housework): 2 (a little bit)",omop:omop5181753,1,no,"ambiguous, removed from cache"
+quite,742524,"mos sf-36 social functioning: during the past 4 weeks, to what extent has your physical health or emotional problems interfered with your normal social activities with family, friends, neighbors, or groups: 4 (quite a bit)",omop:omop5181736,1,no,"ambiguous, removed from cache"
+quite,742544,"mos sf-36 bodily pain: during the past 4 weeks, how much did pain interfere with your normal work (including both work outside the home and housework): 4 (quite a bit)",omop:omop5181755,1,no,"ambiguous, removed from cache"
+a lot,742525,"mos sf-36 social functioning: during the past 4 weeks, to what extent has your physical health or emotional problems interfered with your normal social activities with family, friends, neighbors, or groups: 5 (extremely)",omop:omop5181737,1,no,"ambiguous, removed from cache"
+a lot,742545,"mos sf-36 bodily pain: during the past 4 weeks, how much did pain interfere with your normal work (including both work outside the home and housework): 5 (extremely)",omop:omop5181756,1,no,"ambiguous, removed from cache"
+always,742459,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel full of pep: 1 (all of the time),omop:omop5181670,1,no,exact label match
+always,742486,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a very nervous person: 1 (all of the time),omop:omop5181698,1,no,exact label match
+always,742493,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt so down in the dumps that nothing could cheer you up: 1 (all of the time),omop:omop5181705,1,no,exact label match
+always,742500,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt calm and peaceful: 1 (all of the time),omop:omop5181712,1,no,exact label match
+always,742466,mos sf-36 vitality: how much of the time during the past 4 weeks did you have a lot of energy: 1 (all of the time),omop:omop5181677,1,no,exact label match
+always,742507,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt downhearted and blue: 1 (all of the time),omop:omop5181719,1,no,exact label match
+always,742443,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel worn out: 1 (all of the time),omop:omop5181684,1,no,exact label match
+always,742514,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a happy person: 1 (all of the time),omop:omop5181726,1,no,exact label match
+always,742479,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel tired: 1 (all of the time),omop:omop5181691,1,no,exact label match
+always,742527,"mos sf-36 social functioning: during the past 4 weeks, how much of the time has your physical health or emotional problems interfered with your social activities (like visiting with friends, relatives, etc.): 1 (all of the time)",omop:omop5181739,1,no,exact label match
+always,45882536,always,loinc:la9933-8,1,yes,exact label match
+most of the time,742460,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel full of pep: 2 (most of the time),omop:omop5181671,1,no,"ambiguous, removed from cache"
+most of the time,742487,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a very nervous person: 2 (most of the time),omop:omop5181699,1,no,"ambiguous, removed from cache"
+most of the time,742494,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt so down in the dumps that nothing could cheer you up: 2 (most of the time),omop:omop5181706,1,no,"ambiguous, removed from cache"
+most of the time,742501,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt calm and peaceful: 2 (most of the time),omop:omop5181713,1,no,"ambiguous, removed from cache"
+most of the time,742467,mos sf-36 vitality: how much of the time during the past 4 weeks did you have a lot of energy: 2 (most of the time),omop:omop5181678,1,no,"ambiguous, removed from cache"
+most of the time,742508,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt downhearted and blue: 2 (most of the time),omop:omop5181720,1,no,"ambiguous, removed from cache"
+most of the time,742473,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel worn out: 2 (most of the time),omop:omop5181685,1,no,"ambiguous, removed from cache"
+most of the time,742515,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a happy person: 2 (most of the time),omop:omop5181727,1,no,"ambiguous, removed from cache"
+most of the time,742480,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel tired: 2 (most of the time),omop:omop5181692,1,no,"ambiguous, removed from cache"
+most of the time,742528,"mos sf-36 social functioning: during the past 4 weeks, how much of the time has your physical health or emotional problems interfered with your social activities (like visiting with friends, relatives, etc.): 2 (most of the time)",omop:omop5181740,1,no,"ambiguous, removed from cache"
+often,742461,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel full of pep: 3 (a good bit of the time),omop:omop5181672,1,no,exact label match
+often,742488,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a very nervous person: 3 (a good bit of the time),omop:omop5181700,1,no,exact label match
+often,742495,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt so down in the dumps that nothing could cheer you up: 3 (a good bit of the time),omop:omop5181707,1,no,exact label match
+often,742502,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt calm and peaceful: 3 (a good bit of the time),omop:omop5181714,1,no,exact label match
+often,742468,mos sf-36 vitality: how much of the time during the past 4 weeks did you have a lot of energy: 3 (a good bit of the time),omop:omop5181679,1,no,exact label match
+often,742509,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt downhearted and blue: 3 (a good bit of the time),omop:omop5181721,1,no,exact label match
+often,742474,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel worn out: 3 (a good bit of the time),omop:omop5181686,1,no,exact label match
+often,742516,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a happy person: 3 (a good bit of the time),omop:omop5181728,1,no,exact label match
+often,742481,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel tired: 3 (a good bit of the time),omop:omop5181693,1,no,exact label match
+often,45884455,often,loinc:la10044-8,1,yes,exact label match
+sometimes,742462,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel full of pep: 4 (some of the time),omop:omop5181673,1,no,exact label match
+sometimes,742489,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a very nervous person: 4 (some of the time),omop:omop5181701,1,no,exact label match
+sometimes,742496,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt so down in the dumps that nothing could cheer you up: 4 (some of the time),omop:omop5181708,1,no,exact label match
+sometimes,742503,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt calm and peaceful: 4 (some of the time),omop:omop5181715,1,no,exact label match
+sometimes,742469,mos sf-36 vitality: how much of the time during the past 4 weeks did you have a lot of energy: 4 (some of the time),omop:omop5181680,1,no,exact label match
+sometimes,742510,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt downhearted and blue: 4 (some of the time),omop:omop5181722,1,no,exact label match
+sometimes,742475,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel worn out: 4 (some of the time),omop:omop5181687,1,no,exact label match
+sometimes,742517,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a happy person: 4 (some of the time),omop:omop5181729,1,no,exact label match
+sometimes,742482,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel tired: 4 (some of the time),omop:omop5181694,1,no,exact label match
+sometimes,742529,"mos sf-36 social functioning: during the past 4 weeks, how much of the time has your physical health or emotional problems interfered with your social activities (like visiting with friends, relatives, etc.): 3 (some of the time)",omop:omop5181741,1,no,exact label match
+sometimes,45882528,sometimes,loinc:la10082-8,1,yes,exact label match
+rarely,742463,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel full of pep: 5 (a little of the time),omop:omop5181674,1,no,"ambiguous, removed from cache"
+rarely,742490,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a very nervous person: 5 (a little of the time),omop:omop5181702,1,no,"ambiguous, removed from cache"
+rarely,742497,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt so down in the dumps that nothing could cheer you up: 5 (a little of the time),omop:omop5181709,1,no,"ambiguous, removed from cache"
+rarely,742504,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt calm and peaceful: 5 (a little of the time),omop:omop5181716,1,no,"ambiguous, removed from cache"
+rarely,742470,mos sf-36 vitality: how much of the time during the past 4 weeks did you have a lot of energy: 5 (a little of the time),omop:omop5181681,1,no,"ambiguous, removed from cache"
+rarely,742511,mos sf-36 mental health: how much of the time during the past 4 weeks have you felt downhearted and blue: 5 (a little of the time),omop:omop5181723,1,no,"ambiguous, removed from cache"
+rarely,742476,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel worn out: 5 (a little of the time),omop:omop5181688,1,no,"ambiguous, removed from cache"
+rarely,742518,mos sf-36 mental health: how much of the time during the past 4 weeks have you been a happy person: 5 (a little of the time),omop:omop5181730,1,no,"ambiguous, removed from cache"
+rarely,742483,mos sf-36 vitality: how much of the time during the past 4 weeks did you feel tired: 5 (a little of the time),omop:omop5181695,1,no,"ambiguous, removed from cache"
+rarely,742530,"mos sf-36 social functioning: during the past 4 weeks, how much of the time has your physical health or emotional problems interfered with your social activities (like visiting with friends, relatives, etc.): 4 (a little of the time)",omop:omop5181742,1,no,"ambiguous, removed from cache"
+totally applies,742553,mos sf-36 general health: how true or false is the following statement for you: i seem to get sick a little easier than other people: 1 (definitely true),omop:omop5181764,1,no,"ambiguous, removed from cache"
+totally applies,742558,mos sf-36 general health: how true or false is the following statement for you: i am as healthy as anybody i know: 1 (definitely true),omop:omop5181770,1,no,"ambiguous, removed from cache"
+totally applies,742564,mos sf-36 general health: how true or false is the following statement for you: i expect my health to get worse: 1 (definitely true),omop:omop5181776,1,no,"ambiguous, removed from cache"
+totally applies,742570,mos sf-36 general health: how true or false is the following statement for you: my health is excellent: 1 (definitely true),omop:omop5181782,1,no,"ambiguous, removed from cache"
+largely applies,742554,mos sf-36 general health: how true or false is the following statement for you: i seem to get sick a little easier than other people: 2 (mostly true),omop:omop5181765,1,no,"ambiguous, removed from cache"
+largely applies,742559,mos sf-36 general health: how true or false is the following statement for you: i am as healthy as anybody i know: 2 (mostly true),omop:omop5181771,1,no,"ambiguous, removed from cache"
+largely applies,742565,mos sf-36 general health: how true or false is the following statement for you: i expect my health to get worse: 2 (mostly true),omop:omop5181777,1,no,"ambiguous, removed from cache"
+largely applies,742571,mos sf-36 general health: how true or false is the following statement for you: my health is excellent: 2 (mostly true),omop:omop5181783,1,no,"ambiguous, removed from cache"
+i don´t know,742555,mos sf-36 general health: how true or false is the following statement for you: i seem to get sick a little easier than other people: 3 (don't know),omop:omop5181766,1,no,"ambiguous, removed from cache"
+i don´t know,742560,mos sf-36 general health: how true or false is the following statement for you: i am as healthy as anybody i know: 3 (don't know),omop:omop5181772,1,no,"ambiguous, removed from cache"
+i don´t know,742566,mos sf-36 general health: how true or false is the following statement for you: i expect my health to get worse: 3 (don't know),omop:omop5181778,1,no,"ambiguous, removed from cache"
+i don´t know,742572,mos sf-36 general health: how true or false is the following statement for you: my health is excellent: 3 (don't know),omop:omop5181784,1,no,"ambiguous, removed from cache"
+largely does not apply,742556,mos sf-36 general health: how true or false is the following statement for you: i seem to get sick a little easier than other people: 4 (mostly false),omop:omop5181767,1,no,"ambiguous, removed from cache"
+largely does not apply,742561,mos sf-36 general health: how true or false is the following statement for you: i am as healthy as anybody i know: 4 (mostly false),omop:omop5181773,1,no,"ambiguous, removed from cache"
+largely does not apply,742567,mos sf-36 general health: how true or false is the following statement for you: i expect my health to get worse: 4 (mostly false),omop:omop5181779,1,no,"ambiguous, removed from cache"
+largely does not apply,742573,mos sf-36 general health: how true or false is the following statement for you: my health is excellent: 4 (mostly false),omop:omop5181785,1,no,"ambiguous, removed from cache"
+does not apply at all,742557,mos sf-36 general health: how true or false is the following statement for you: i seem to get sick a little easier than other people: 5 (definitely false),omop:omop5181768,1,no,"ambiguous, removed from cache"
+does not apply at all,742562,mos sf-36 general health: how true or false is the following statement for you: i am as healthy as anybody i know: 5 (definitely false),omop:omop5181774,1,no,"ambiguous, removed from cache"
+does not apply at all,742568,mos sf-36 general health: how true or false is the following statement for you: i expect my health to get worse: 5 (definitely false),omop:omop5181780,1,no,"ambiguous, removed from cache"
+does not apply at all,742574,mos sf-36 general health: how true or false is the following statement for you: my health is excellent: 5 (definitely false),omop:omop5181786,1,no,"ambiguous, removed from cache"
+body surface area,4201235,body surface area,snomed:301898006,1,no,"ambiguous, removed from cache"
+body surface area,3005424,body surface area,loinc:8277-6,1,no,"ambiguous, removed from cache"
+functional assessment of anorexia/cachexia therapy,2000000035,functional assessment of anorexia/cachexia therapy,icare:icv2000000035,1,no,"ambiguous, removed from cache"
+functional assessment of anorexia/cachexia therapy,2000000036,functional assessment of anorexia/cachexia therapy,icare:icv2000000036,1,no,"ambiguous, removed from cache"
+functional assessment of anorexia/cachexia therapy,2000000037,functional assessment of anorexia/cachexia therapy,icare:icv2000000037,1,no,"ambiguous, removed from cache"
+functional assessment of anorexia/cachexia therapy,2000000038,functional assessment of anorexia/cachexia therapy,icare:icv2000000038,1,no,"ambiguous, removed from cache"
+functional assessment of anorexia/cachexia therapy,2000000039,functional assessment of anorexia/cachexia therapy,icare:icv2000000039,1,no,"ambiguous, removed from cache"
+n-3 pufa,4027106,n-3 fatty acid intake,snomed:226332006,1,no,"ambiguous, removed from cache"
+n-3 pufa,3656054,essential fatty acids,snomed:871563004,1,no,"ambiguous, removed from cache"
+anterior,45884548,anterior,loinc:la16059-0,1,no,"ambiguous, removed from cache"
+anterior,4115458,anterior,snomed:255549009,1,no,"ambiguous, removed from cache"
+angina class ii,321318,angina pectoris,snomed:194828000,1,no,"ambiguous, removed from cache"
+angina class ii,4184827,"angina, class ii",snomed:41334000,1,no,"ambiguous, removed from cache"
+angina class iii,321318,angina pectoris,snomed:194828000,1,no,"ambiguous, removed from cache"
+angina class iii,4310270,"angina, class iii",snomed:85284003,1,no,"ambiguous, removed from cache"
+ventricular tachycardia,4103295,ventricular tachycardia,snomed:25569003,2,yes,exact label match
+ventricular tachycardia,36309741,ventricular tachycardia,loinc:la17719-8,1,no,exact label match
+ui/l,8923,international unit per liter,ucum:[iu]/l,1,no,"ambiguous, removed from cache"
+ui/l,8645,unit per liter,ucum:[u]/l,1,no,"ambiguous, removed from cache"
+2-3 times a week,45877711,2-3 times a week,loinc:la18928-4,1,yes,exact label match
+2-3 times a week,42531019,2 or 3 times per week,loinc:la26463-2,1,no,exact label match
+fish,42530672,fish,loinc:la26404-6,1,no,"ambiguous, removed from cache"
+fish,42539493,fish,snomed:735971005,1,no,"ambiguous, removed from cache"
+alive,45884343,alive,loinc:la4247-8,1,no,"ambiguous, removed from cache"
+alive,4230556,alive,snomed:438949009,1,no,"ambiguous, removed from cache"
+clinical visit,45879112,visits,loinc:la12086-7,1,no,"ambiguous, removed from cache"
+clinical visit,45877994,yes,loinc:la33-6,1,no,"ambiguous, removed from cache"
+total,36310091,total,loinc:la6661-8,1,no,"ambiguous, removed from cache"
+total,4112438,total,snomed:255619001,1,no,"ambiguous, removed from cache"
+cause of death,21492656,cause of death,loinc:79378-6,1,no,"ambiguous, removed from cache"
+cause of death,4083743,cause of death,snomed:184305005,1,no,"ambiguous, removed from cache"
+cardiovascular,45881078,cardiovascular,loinc:la18277-6,1,yes,exact label match
+cardiovascular,4236854,cardiovascular event,snomed:405617006,1,no,exact label match
+stroke,36210384,stroke (cva) or tia,loinc:la22099-8,2,yes,exact label match
+stroke,381316,cerebrovascular accident,snomed:230690007,1,no,exact label match
+stroke,4310996,ischemic stroke,snomed:422504002,1,no,exact label match
+ischemic,4115429,ischemic,snomed:255426005,2,yes,exact label match
+ischemic,4200991,ischemia,snomed:52674009,1,no,exact label match
+xipamide,19010493,xipamide,rxnorm:11371,1,yes,exact label match
+xipamide,45877994,yes,loinc:la33-6,1,no,exact label match
+sacubitril/valsartan,778939,sacubitril/valsartan,rxnorm:1656339,1,yes,exact label match
+sacubitril/valsartan,46275724,sacubitril / valsartan oral tablet,rxnorm:1656338,1,no,exact label match
+month 0/ baseline,40766819,baseline time,loinc:64103-5,1,no,"ambiguous, removed from cache"
+month 0/ baseline,2000000025,end of study visit,icare:icv2000000025,1,no,"ambiguous, removed from cache"
+month,45881910,month,loinc:la14217-6,1,no,"ambiguous, removed from cache"
+month,9580,month,ucum:mo,1,no,"ambiguous, removed from cache"
+month,4122392,month,snomed:258706009,1,no,"ambiguous, removed from cache"
+prosthesis,4205702,prosthesis,snomed:53350007,1,yes,exact label match
+prosthesis,4224817,aortic valve prosthesis,snomed:84683006,1,no,exact label match
+clinically absent,45877994,yes,loinc:la33-6,1,no,"ambiguous, removed from cache"
+clinically absent,45878245,no,loinc:la32-8,1,no,"ambiguous, removed from cache"
+clinically present,45878245,no,loinc:la32-8,1,no,"ambiguous, removed from cache"
+clinically present,45877994,yes,loinc:la33-6,1,no,"ambiguous, removed from cache"
+prior to baseline visit,2000000024,prior to baseline visit,icare:icv2000000024,1,yes,exact label match
+prior to baseline visit,2000000022,6 months prior to baseline,icare:icv2000000022,1,no,exact label match
+pacemaker,4304202,rhythm from artificial pacing,snomed:10370003,1,no,exact label match
+pacemaker,36310218,pacemaker,loinc:la19767-5,1,yes,exact label match
+tia,4116992,mild,snomed:255604002,1,no,"ambiguous, removed from cache"
+tia,1033326,transient ischemic attack,loinc:lp75781-2,1,no,"ambiguous, removed from cache"
+once a day,45885250,1 time per day,loinc:la13827-3,1,no,exact label match
+once a day,45876378,once a day,loinc:la13897-6,1,yes,exact label match
+not applicable,4294169,not applicable,snomed:385432009,1,no,"ambiguous, removed from cache"
+not applicable,45878582,none,loinc:la137-2,1,no,"ambiguous, removed from cache"
+not applicable,45882470,not applicable,loinc:la4720-4,1,no,"ambiguous, removed from cache"
+not applicable,45876636,don't know,loinc:la12688-0,1,no,"ambiguous, removed from cache"
+discontinued due to side effects,4216319,medication stopped - side effect,snomed:395009001,1,no,"ambiguous, removed from cache"
+discontinued due to side effects,4253634,contraindicated,snomed:410536001,1,no,"ambiguous, removed from cache"
+target dose,44787827,angiotensin converting enzyme inhibitor target dose achieved,snomed:108741000000109,1,no,"ambiguous, removed from cache"
+target dose,2000000066,angiotensin ii receptor blocker target dose achieved,icare:icv200000066,1,no,"ambiguous, removed from cache"
+target dose,44810174,beta blocker target dose achieved,snomed:88641000000105,1,no,"ambiguous, removed from cache"
+target dose,2000000069,mineralocorticoid receptor antagonists target dose achieved,icare:icv200000069,1,no,"ambiguous, removed from cache"
+description,1029623,description,loinc:lp6800-9,1,no,"ambiguous, removed from cache"
+description,9177,description,snomed:74964007,1,no,"ambiguous, removed from cache"
+myopathy,321319,cardiomyopathy,snomed:85898001,1,no,"ambiguous, removed from cache"
+myopathy,137275,disorder of muscle,snomed:129565002,1,no,"ambiguous, removed from cache"
+history of myocardial infarction,36309015,history of myocardial infarction,loinc:la20365-5,1,yes,exact label match
+history of myocardial infarction,45877994,yes,loinc:la33-6,1,no,exact label match
+current smoker/ former smoker,45881686,some day smoker,loinc:la15919-6,1,no,"ambiguous, removed from cache"
+current smoker/ former smoker,45882528,sometimes,snomed:la10082-8,1,no,"ambiguous, removed from cache"
