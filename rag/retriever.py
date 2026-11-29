@@ -19,6 +19,15 @@ from .llm_chain import pass_to_chat_llm_chain, extract_information
 from .py_model import QueryDecomposedModel, ProcessedResultsModel, RetrieverResultsModel
 from .sql import DataManager
 from .param import DB_FILE, MAPPING_FILE
+from . import metrics
+from . import utils as _utils
+
+
+def exact_match_found(*args, **kwargs):
+    """utils.exact_match_found, counted (string match before any LLM ranking)."""
+    found = _utils.exact_match_found(*args, **kwargs)
+    metrics.count("match.exact_string" if found else "match.none_needs_llm")
+    return found
 from typing import Any
 
 # Cache for retrievers based on domain
@@ -53,7 +62,9 @@ def retriever_docs(query, retriever, domain="all", is_omop_data=False, topk=10):
         else:
             retriever = update_merger_retriever(retriever, domain, topk=topk)
     try:
-        results = retriever.invoke(query)
+        metrics.seen("vector.query", f"{domain}|{query}")
+        with metrics.timed("vector.search"):
+            results = retriever.invoke(query)
         unique_results = filter_results(query, results)
         if unique_results:
             unique_results = unique_results[:10]
@@ -96,6 +107,7 @@ def map_data(
     # max_queries = len(data)  # 282
     results = []
     training_examples= []
+    metrics.reset()
     # exactly one result per input item, in input order, so results can be written
     # back next to the input rows (failed rows get an empty placeholder result)
     for _, item in enumerate(data):
@@ -139,6 +151,7 @@ def map_data(
             logger.error(f"Error mapping item {item}: {e}", exc_info=True)
             query_result = empty_result_for(query_obj)
         results.append(query_result)
+        metrics.count("row")
         # time.sleep(0.05)  # Adjusted to be more appropriate than 0.0005
 
     # end_time = time.time()
@@ -153,6 +166,8 @@ def map_data(
     # )
     add_result_to_training_data(training_examples, MAPPING_FILE)
     db.close_connection()
+    run_metrics, metrics_path = metrics.write_summary(rows=len(results), extra={"llm": llm_name})
+    logger.info(f"Run metrics ({metrics_path}): {run_metrics}")
     return results
 
 
@@ -199,6 +214,14 @@ def full_query_processing_db(
 
 
 def find_entity_in_db(entity_str:str, data_manager: DataManager) -> list:
+        with metrics.timed("cache.lookup"):
+            found = _find_entity_in_db(entity_str, data_manager)
+        metrics.seen("cache.term", entity_str)
+        metrics.count("cache.hit" if found else "cache.miss")
+        return found
+
+
+def _find_entity_in_db(entity_str:str, data_manager: DataManager) -> list:
         entity_str = entity_str.strip().lower() 
         result = data_manager.find_by_variable(entity_str)
 

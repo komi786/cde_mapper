@@ -20,6 +20,7 @@ import json
 import os
 import random
 from . import consensus
+from . import metrics
 from .param import (
     MAPPING_FILE,
     LLM_ID,
@@ -440,9 +441,10 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                 return None
             examples = mapping_for_domain["examples"]
             logger.info(f"examples length={len(examples)}")
-            select_examples = get_relevant_examples(
-                query.full_query, "extract_information", examples, topk=5, min_score=0.6
-            )
+            with metrics.timed("examples.select"):
+                select_examples = get_relevant_examples(
+                    query.full_query, "extract_information", examples, topk=5, min_score=0.6
+                )
             if select_examples is None:
                 logger.error("No relevant examples found", exc_info=True)
                 select_examples = []
@@ -588,7 +590,9 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
             chain = final_prompt | active_model
 
             start_time = time.time()
-            result = chain.invoke({"input": query})
+            metrics.count("llm.api_calls")
+            with metrics.timed("llm.decomposition"):
+                result = chain.invoke({"input": query})
             logger.info(f"Time taken for extract information={time.time()-start_time} for result={result}")
             if not isinstance(result, dict):
                 try:
@@ -1139,6 +1143,9 @@ def get_llm_results(
                 chain = prompt | llm
 
                 # config={'callbacks': [ConsoleCallbackHandler()]}) for verbose
+                metrics.count("llm.api_calls")
+                if attempt:
+                    metrics.count("llm.retries")
                 results = chain.invoke({"query": query, "documents": doc_half})
                 results = results.content
                 # print(f"llm results={results}")
@@ -1292,9 +1299,10 @@ def consensus_rank(
                 (ranking_prompt, consensus.ballot_from_ranking),
                 (link_prediction_prompt, consensus.ballot_from_link_prediction),
             ):
-                results = get_llm_results(
-                    prompt=prompt, query=query, documents=shuffled, llm=model, llm_name=llm_name
-                )
+                with metrics.timed("llm.consensus"):
+                    results = get_llm_results(
+                        prompt=prompt, query=query, documents=shuffled, llm=model, llm_name=llm_name
+                    )
                 ballot = to_ballot(llm_name, results, label_index)
                 # a failed call is not a "none of these" vote
                 if ballot.answered:
@@ -1388,13 +1396,15 @@ def pass_to_chat_llm_chain(
             ranking_prompt = generate_ranking_prompt(
                 query=query, domain=domain, in_context=in_context, documents=documents
             )
-            ranking_results = get_llm_results(
-                prompt=ranking_prompt,
-                query=query,
-                documents=documents,
-                llm=model,
-                llm_name=llm_name,
-            )
+            metrics.seen("llm.ranking.query", f"{domain}|{query}")
+            with metrics.timed("llm.ranking"):
+                ranking_results = get_llm_results(
+                    prompt=ranking_prompt,
+                    query=query,
+                    documents=documents,
+                    llm=model,
+                    llm_name=llm_name,
+                )
             if ranking_results:
                 ranking_scores.extend(ranking_results)
                 for result in ranking_results:
@@ -1410,13 +1420,14 @@ def pass_to_chat_llm_chain(
                 link_prediction_prompt = generate_link_prediction_prompt(
                     query, documents, domain=domain, in_context=in_context
                 )
-                lp_results = get_llm_results(
-                    prompt=link_prediction_prompt,
-                    query=query,
-                    documents=documents,
-                    llm=model,
-                    llm_name=llm_name,
-                )
+                with metrics.timed("llm.link_prediction"):
+                    lp_results = get_llm_results(
+                        prompt=link_prediction_prompt,
+                        query=query,
+                        documents=documents,
+                        llm=model,
+                        llm_name=llm_name,
+                    )
                 if lp_results:
                     for res in lp_results:
                         if isinstance(res, dict):

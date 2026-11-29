@@ -34,7 +34,6 @@ def graceful_shutdown(signum, frame):
 
 if __name__ == "__main__":
     
-    
     signal.signal(signal.SIGINT, graceful_shutdown)
     signal.signal(signal.SIGTERM, graceful_shutdown)
     parser = argparse.ArgumentParser(description="Load and configure retrievers.")
@@ -75,7 +74,7 @@ if __name__ == "__main__":
     if mapped_flag:
         raise Warning("Input data is already mapped, please provide raw data for retrieval.")
     else:
-        embeddings = SAPEmbeddings()
+        embeddings = SAPEmbeddings(model_id=args.model_id)
         sparse_embeddings = FastEmbedSparse(model_name="Qdrant/bm42-all-minilm-l6-v2-attentions")
         hybrid_search = generate_vector_index(embeddings, sparse_embeddings, docs_file= args.document_file_path,mode=args.flag,
                                             collection_name=args.collection_name, topk=args.topk)

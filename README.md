@@ -71,6 +71,20 @@ PYTHONPATH=mapping_tool python3 'mapping_tool/rag/vector_index.py' \
   --llm_id llama3.1
 ```
 
+## Models served through LiteLLM
+
+Any model behind a LiteLLM proxy (OpenAI-compatible API) can be used with
+`--llm_id litellm/<model>`, e.g. `--llm_id litellm/qwen3.8-g2`. Set in the environment or in `.env`:
+
+```
+LITELLM_BASE_URL=https://<your-litellm-host>/v1
+LITELLM_API_KEY=<your key>
+# optional, sent only when set; accepted values depend on the model (e.g. low / medium / xhigh)
+LITELLM_REASONING_EFFORT=
+# on / off (default off): thinking models such as qwen3.8-g2 are ~4x faster with thinking off
+LITELLM_THINKING=off
+```
+
 
 ## Contributing
 

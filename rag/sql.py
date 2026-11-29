@@ -51,10 +51,15 @@ class DataManager:
             variable_name TEXT UNIQUE,
             standard_label TEXT,
             concept_code TEXT,
-            omop_id INTEGER
+            omop_id INTEGER,
+            frequency INTEGER DEFAULT 0
         );
         """
         self.cursor.execute(create_table_sql)
+        # caches created before the frequency column existed
+        columns = {row[1] for row in self.cursor.execute("PRAGMA table_info(concept_mappings)")}
+        if "frequency" not in columns:
+            self.cursor.execute("ALTER TABLE concept_mappings ADD COLUMN frequency INTEGER DEFAULT 0")
         self.conn.commit()
 
     def insert_mapping(
@@ -64,15 +69,16 @@ class DataManager:
         standard_label: Optional[str],
         concept_code: Optional[str],
         omop_id: Optional[int],
+        frequency: int = 0,
     ) -> Dict[str, Any]:
         try:
             self.cursor.execute(
                 """
                 INSERT INTO concept_mappings (
-                    variable_name,  standard_label, concept_code, omop_id
-                ) VALUES (?, ?, ?, ?)
+                    variable_name,  standard_label, concept_code, omop_id, frequency
+                ) VALUES (?, ?, ?, ?, ?)
                 """,
-                (variable_name, standard_label, concept_code, omop_id),
+                (variable_name, standard_label, concept_code, omop_id, frequency),
             )
             self.conn.commit()
             return {"status": "success", "message": "Row inserted."}
@@ -95,8 +101,7 @@ class DataManager:
             raw_mappings = data["database_data"]
             # One bad row used to abort the whole seed (``None.strip()``), leaving the cache
             # empty on every run. Skip and report invalid rows instead.
-            seen = set()
-            unique_mappings = []
+            by_name = {}  # variable_name is UNIQUE: keep the most frequently used mapping
             skipped = []
             for i, entry in enumerate(raw_mappings):
                 if not isinstance(entry, dict):
@@ -116,15 +121,21 @@ class DataManager:
                     skipped.append((i, "no omop_id"))  # "no mapping" must not be cached as an answer
                     continue
                 variable_name = label.strip().lower()
-                if variable_name in seen:
-                    continue  # variable_name is UNIQUE: first row wins, as before
-                seen.add(variable_name)
-                unique_mappings.append({
+                try:
+                    frequency = int(entry.get("frequency") or 0)
+                except (TypeError, ValueError):
+                    frequency = 0
+                current = by_name.get(variable_name)
+                if current is not None and current["frequency"] >= frequency:
+                    continue  # on a tie the first row wins, as before
+                by_name[variable_name] = {
                     "variable_name": variable_name,
                     "standard_label": standard_label.strip().lower(),
                     "concept_code": "".join(code.split()) if isinstance(code, str) else code,
                     "omop_id": omop_id,
-                })
+                    "frequency": frequency,
+                }
+            unique_mappings = list(by_name.values())
             statuses = [self.insert_mapping(**m)["status"] for m in unique_mappings]
             inserted = statuses.count("success")
             errors = statuses.count("error")

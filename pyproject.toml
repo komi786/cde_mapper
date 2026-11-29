@@ -6,7 +6,7 @@ authors = [
     {name = "Komal Gilani",email = "komalsyeda29@gmail.com"}
 ]
 readme = "README.md"
-requires-python = ">=3.10,<4"
+requires-python = ">=3.11,<3.13"
 dependencies = [
     "langchain-qdrant (>=0.2.0,<0.3.0)",
     "langchain (>=0.3.25,<0.4.0)",
@@ -18,6 +18,7 @@ dependencies = [
     "numpy (>=2.2.6,<3.0.0)",
     "fastembed (>=0.7.0,<0.8.0)",
     "pandas (>=2.2.3,<3.0.0)",
+    "openpyxl (>=3.1.0,<4.0.0)",
     "networkx (>=3.4.2,<4.0.0)",
     "qdrant-client (>=1.9.0,<1.11.0)",
     "json-repair (>=0.46.0,<0.47.0)",
@@ -35,3 +36,17 @@ dependencies = [
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+package-mode = false
+
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
+
+[tool.poetry.dependencies]
+torch = [
+    { version = ">=2.7.0,<3.0.0", source = "pytorch-cpu", markers = "sys_platform != 'darwin'" },
+    { version = ">=2.7.0,<3.0.0", source = "pypi", markers = "sys_platform == 'darwin'" },
+]

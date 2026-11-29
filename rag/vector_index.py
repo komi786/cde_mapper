@@ -9,7 +9,7 @@ import os
 # import random
 from rag.utils import global_logger as logger
 from rag.data_loader import load_data
-from rag.manager import LLMManager
+from rag.manager import LLMManager, qdrant_api_key
 
 # from langchain.schema import Document
 # import argparse
@@ -106,7 +106,8 @@ def _create_payload_index(client, collection_name):
 
 def check_collection_exists(collection_name:str):
     """Check if a collection exists in Qdrant."""
-    client = QdrantClient(url=VECTOR_PATH, port=QDRANT_PORT, https=True, timeout=300)
+    client = QdrantClient(url=VECTOR_PATH, port=QDRANT_PORT, https=True, timeout=300,
+                          api_key=qdrant_api_key())
     try:
         exists = client.collection_exists(collection_name)
         logger.info(f"Collection '{collection_name}' exists: {exists}")
@@ -128,7 +129,7 @@ def generate_vector_index(
     if sparse_embedding is None:
         # Qdrant/bm42-all-minilm-l6-v2-attentions
         sparse_embedding = FastEmbedSparse(model_name="prithivida/Splade_PP_en_v1")
-    client = QdrantClient(url=url, port=port, https=True, timeout=300)
+    client = QdrantClient(url=url, port=port, https=True, timeout=300, api_key=qdrant_api_key())
     # client = QdrantClient(":memory:")
     logger.info(f"collection exist: {client.collection_exists(collection_name)}")
     if client.collection_exists(collection_name):
@@ -155,6 +156,7 @@ def generate_vector_index(
             url=url,
             port=port,
             https=True,
+            api_key=qdrant_api_key(),
             vector_name="omop_dense_vector",
             sparse_vector_name="omop_sparse_vector",
             sparse_embedding=sparse_embedding,
@@ -566,7 +568,7 @@ def update_merger_retriever(
 
 
 def set_compression_retriever(base_retriever) -> CustomCompressionRetriever:
-    embedding = SAPEmbeddings()
+    embedding = SAPEmbeddings(model_id=EMB_MODEL_NAME)
     embeddings_filter = MyEmbeddingsFilter(
         embeddings=embedding, similarity_threshold=0.5
     )

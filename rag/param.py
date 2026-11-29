@@ -6,6 +6,9 @@ os.environ['HF_HOME'] = 'resources/models'
 CUDA_NUM = 0 # used GPU num
 LOOK_UP_FILE = "data/output/lookup.csv"
 CROSS_MODEL_ID = "ncbi/MedCPT-Cross-Encoder"
+# Query embedding model for concept retrieval. It MUST be the model the Qdrant collection
+# (SYN_COLLECTION_NAME) was built with: concept_mapping_1 holds ~3.7M SapBERT vectors, and a
+# different model of the same size would give meaningless matches without any error.
 EMB_MODEL_NAME  ="cambridgeltl/SapBERT-from-PubMedBERT-fulltext"
 VECTOR_PATH="komal.qdrant.137.120.31.148.nip.io"   #:6333
 QDRANT_PORT = 443
@@ -83,3 +86,4 @@ CONSENSUS_RELIABILITY_FILE = f"{DATA_DIR}/output/consensus_reliability.json"
 CONSENSUS_LOG_FILE = f"{DATA_DIR}/output/consensus_ballots.jsonl"  # ballots for fitting reliability
 CONSENSUS_ACCEPT_THRESHOLD = 0.25  # calibrate with consensus.calibrate_accept_threshold
 CONSENSUS_MIN_AGREEMENT = 0.6
+
