@@ -19,10 +19,13 @@ from functools import lru_cache
 import json
 import os
 import random
+import re
+import json_repair
 from . import consensus
 from . import metrics
 from .param import (
     MAPPING_FILE,
+    DECOMPOSITION_EXAMPLES,
     LLM_ID,
     CONSENSUS_LLMS,
     CONSENSUS_SAMPLES,
@@ -36,11 +39,30 @@ from .param import (
 from .py_model import QueryDecomposedModel, sanitize_keys
 from .manager import LLMManager, ExampleSelectorManager
 
-parsing_llm = LLMManager.get_instance("llama3.1")
 parser = JsonOutputParser()
-fixing_parser = OutputFixingParser.from_llm(
-    parser=parser, llm=parsing_llm, max_retries=3
-)
+_fixing_parsers = {}
+
+
+def parse_json_output(text, llm_name=LLM_ID):
+    """Parse an LLM's JSON answer: plain JSON, then local repair (json-repair: stray commas,
+    quotes, code fences ...), and only then the LLM fixer with the same model as the run.
+    Raises if nothing gives a JSON object or list."""
+    if not isinstance(text, str):
+        return text
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError):
+        pass
+    repaired = json_repair.loads(text)
+    if isinstance(repaired, (dict, list)) and repaired:
+        metrics.count("json.repaired_locally")
+        return repaired
+    if llm_name not in _fixing_parsers:
+        _fixing_parsers[llm_name] = OutputFixingParser.from_llm(
+            parser=parser, llm=LLMManager.get_instance(llm_name), max_retries=3
+        )
+    metrics.count("json.fixed_by_llm")
+    return _fixing_parsers[llm_name].parse(text)
 REQUEST_LIMIT = 30
 TIME_WINDOW = 60
 # from langchain_core.tracers.stdout import ConsoleCallbackHandler
@@ -170,6 +192,10 @@ def get_relevant_examples(
 
 
 def extract_ir(base_entity, associated_entities, active_model):
+    """Relation between the main concept and each context entity (one LLM call). Off by default:
+    the result is not used downstream; CDE_RELATIONS=1 turns it on."""
+    if os.getenv("CDE_RELATIONS", "0").strip() not in ("1", "true", "yes"):
+        return None
     if (
         base_entity is None
         or associated_entities is None
@@ -429,25 +455,162 @@ def get_labels(query: List[QueryDecomposedModel]):
 #         return None
 
 
+def decomposition_text(text: str, name: str = None) -> str:
+    """One text format for the decomposition query and its few-shot example inputs:
+    lowercase, no variable-name prefix, categories as labels (codes dropped), unit without
+    parentheses, ", key: value" spacing."""
+    t = " ".join(str(text or "").split())
+    if name and t.lower().startswith(str(name).lower() + ":"):
+        t = t[len(str(name)) + 1:]
+    t = re.sub(r"\s*,\s*(data type|formula|categorical values|unit|visit):\s*", lambda m: f", {m.group(1).lower()}: ", t, flags=re.I)
+
+    def labels_only(m):
+        items = [i.split("=", 1)[1] if "=" in i else i for i in m.group(2).split("|")]
+        return m.group(1) + "|".join(" ".join(i.split()) for i in items if i.strip())
+
+    t = re.sub(r"(categorical values: )([^,]*)", labels_only, t, flags=re.I)
+    t = re.sub(r"(unit: )\(([^)]*)\)", r"\1\2", t, flags=re.I)
+    return t.strip().lower()
+
+
+def decomposition_examples():
+    """(examples, selector key): the curated examples by variable kind (DECOMPOSITION_EXAMPLES)
+    when present, else the examples in MAPPING_FILE. Each source has its own saved example index."""
+    if DECOMPOSITION_EXAMPLES and os.path.exists(DECOMPOSITION_EXAMPLES):
+        with open(DECOMPOSITION_EXAMPLES, encoding="utf-8") as f:
+            data = json.load(f)
+        return [{"input": e["input"], "output": e["output"]} for e in data["examples"]], "extract_information_v3"
+    mapping_for_domain, _, _ = load_mapping(MAPPING_FILE, "all")
+    return (mapping_for_domain or {}).get("examples", []), "extract_information_v2"
+
+
+MEMORY_MIN_SIMILARITY = 0.82  # cosine (BioLORD); same item from another study ~0.84-0.88, related ones <0.80
+MEMORY_EXAMPLES = 2
+
+
+def _memory_answer(example):
+    try:
+        return str(json.loads(example["output"]).get("base_entity", "")).strip().lower()
+    except Exception:
+        return ""
+
+
+def _shares_word(text, answer):
+    """True when a word of 4+ letters of the answer starts like a word of the text (first 5 letters)."""
+    words = {w[:5] for w in re.findall(r"[a-z]{4,}", str(text).lower())}
+    return any(w[:5] in words for w in re.findall(r"[a-z]{4,}", str(answer).lower()))
+
+
+def memory_examples(query_text):
+    """Earlier mappings (MAPPING_FILE examples) of nearly the same variable, at most MEMORY_EXAMPLES.
+    They carry the vocabulary name a reviewer chose for a recurring item (an SF-36 question, a drug
+    class), which a small model cannot recall; unrelated variables get none. CDE_MEMORY_EXAMPLES=0
+    turns this off."""
+    if os.getenv("CDE_MEMORY_EXAMPLES", "1").strip() in ("0", "false", "no"):
+        return []
+    mapping_for_domain, _, _ = load_mapping(MAPPING_FILE, "all")
+    old = (mapping_for_domain or {}).get("examples", [])
+    if not old:
+        return []
+    examples = [{**e, "input": decomposition_text(e["input"])} for e in old]
+    selector = ExampleSelectorManager.get_example_selector("extract_information_memory", examples, k=MEMORY_EXAMPLES)
+    hits = selector.vectorstore.similarity_search_with_score(query_text, k=MEMORY_EXAMPLES * 2)
+    # normalised embeddings, squared L2 distance -> cosine similarity
+    near = [{"input": d.metadata["input"], "output": d.metadata["output"]}
+            for d, dist in hits if 1 - float(dist) / 2 >= MEMORY_MIN_SIMILARITY]
+    # earlier mappings contain errors (e.g. "beta-blocker medication" -> "lipid modifying agents"):
+    # keep one only when its answer shares a word with the variable or two earlier mappings agree
+    answers = [_memory_answer(e) for e in near]
+    near = [e for e, a in zip(near, answers) if _shares_word(query_text, a) or answers.count(a) > 1]
+    near = _distinct_examples(near, MEMORY_EXAMPLES)
+    metrics.count("examples.memory", len(near))
+    return near
+
+
+def _distinct_examples(examples, n):
+    """At most n examples, one per main entity: repeated variables (one per visit) would
+    otherwise fill every slot with the same pattern."""
+    out, seen = [], set()
+    for e in examples:
+        try:
+            key = str(json.loads(e["output"]).get("base_entity", "")).strip().lower()
+        except Exception:
+            key = e["input"]
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(e)
+        if len(out) == n:
+            break
+    return out
+
+
+# LOINC property of a lab result, from its unit: the property is stated by the unit, never guessed
+_MOLAR = re.compile(r"mol", re.I)
+_MASS = re.compile(r"^\s*(k|m|µ|μ|u|mc|n|p)?g\s*/", re.I)
+_LOINC_PROPERTY = re.compile(r"\[(mass|moles)/volume\]", re.I)
+
+
+def align_property_with_unit(base_entity, unit):
+    """'cholesterol [moles/volume] ...' with unit mg/dl -> '[mass/volume]' (and the reverse).
+    Other properties, terms without a property or units of another kind are left as they are."""
+    if not isinstance(base_entity, str) or not isinstance(unit, str):
+        return base_entity
+    stated = "moles" if _MOLAR.search(unit) else "mass" if _MASS.search(unit) else None
+    m = _LOINC_PROPERTY.search(base_entity)
+    if not stated or not m or m.group(1).lower() == stated:
+        return base_entity
+    metrics.count("decomposition.property_from_unit")
+    return base_entity[:m.start()] + f"[{stated}/volume]" + base_entity[m.end():]
+
+
+_FIELD = re.compile(r'"(domain|base_entity|unit|visit)"\s*:\s*"([^"]*)"')
+_LIST_FIELD = re.compile(r'"(additional_entities|categories)"\s*:\s*\[([^\]]*?)(?:\]|,\s*"\w+"\s*:)')
+
+
+def salvage_fields(text):
+    """The fields of a malformed JSON answer (e.g. an unclosed list), read one by one; None when
+    no main entity can be read."""
+    if not isinstance(text, str):
+        return None
+    out = {"domain": None, "base_entity": None, "additional_entities": None, "categories": None,
+           "unit": None, "visit": None}
+    for k, v in _FIELD.findall(text):
+        if out[k] is None:
+            out[k] = v
+    for k, v in _LIST_FIELD.findall(text):
+        items = re.findall(r'"([^"]+)"', v)
+        out[k] = items or None
+    if not out["base_entity"]:
+        return None
+    metrics.count("decomposition.salvaged_json")
+    return out
+
+
 def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=None):
     if query:
         # global chat_history
         try:
             # logger.info(f"Extracting information for query: {query.full_query}")
             active_model = LLMManager.get_instance(model=model_name)
-            mapping_for_domain, _, _ = load_mapping(MAPPING_FILE, "all")
-            if mapping_for_domain is None:
-                logger.error("Failed to load mapping for domain", exc_info=True)
+            raw_examples, selector_key = decomposition_examples()
+            if not raw_examples:
+                logger.error("No decomposition examples found")
                 return None
-            examples = mapping_for_domain["examples"]
-            logger.info(f"examples length={len(examples)}")
+            # examples and query in the same text format (decomposition_text)
+            examples = [{**e, "input": decomposition_text(e["input"])} for e in raw_examples]
+            query_text = decomposition_text(query.full_query, query.name)
+            logger.info(f"examples length={len(examples)} ({selector_key})")
             with metrics.timed("examples.select"):
                 select_examples = get_relevant_examples(
-                    query.full_query, "extract_information", examples, topk=5, min_score=0.6
+                    query_text, selector_key, examples, topk=10, min_score=0.6
                 )
-            if select_examples is None:
-                logger.error("No relevant examples found", exc_info=True)
-                select_examples = []
+            # curated examples teach the method; near-identical earlier mappings (memory) go last,
+            # closest to the query
+            memory = memory_examples(query_text) if selector_key == "extract_information_v3" else []
+            select_examples = _distinct_examples(select_examples or [], 5 - len(memory)) + memory
+            if not select_examples:
+                logger.error("No relevant examples found")
             few_shot_prompt = FewShotChatMessagePromptTemplate(
                 examples=select_examples,
                 example_prompt=ChatPromptTemplate.from_messages(
@@ -522,53 +685,75 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                 # Output:
                 # """
                 
-                base_prompt = """You are a clinical data reasoning agent trained in biomedical informatics.  
-                                 Your task is to convert a free-text clinical query into a precise structured JSON format, matching the pattern and logic in the given examples.
-                                ##Task:  
-                                Extract the following elements from each clinical query:
+                base_prompt = """You convert one variable of a clinical study data dictionary into JSON. The JSON is
+                    used to search standard vocabularies (SNOMED, LOINC, RxNorm, ATC), so extract what the variable says;
+                    do not guess a vocabulary name the text does not support. Follow the pattern of the examples; if an
+                    example conflicts with these rules, follow the rules.
 
-                                - **domain**: OMOP domain. Must be exactly one of:  
-                                [__DOMAIN_LIST__]
+                    Fields:
+                    - domain: the OMOP domain of the whole variable, one of: [__DOMAIN_LIST__]
+                    - base_entity: the clinical concept the variable records, in English:
+                        * abbreviations and acronyms written out ("hs-crp" -> "high sensitivity c-reactive protein")
+                        * everyday, descriptive or non-English wording replaced by the clinical term with the same meaning
+                            ("shortness of breath" -> "dyspnea", "get up at night to urinate" -> "nocturia", "Morbus Crohn" -> "Crohn's disease")
+                        * Keep the meaning exactly: never more general or more specific.
+                    - additional_entities: other context in the label (history of, adverse event, date, duration, dose, laterality (left, right, bilateral), frequency
+                    body site, method, time window, reference range) or null.
+                    - categories: the category labels as listed (codes removed), with abbreviations and labels that mean nothing
+                    on their own written out in the context of the variable ("HFpEF" -> "heart failure with preserved ejection
+                    fraction"; "I" for a Killip class variable -> "killip class i"). Never change the meaning of a category. Null when
+                    the variable has no categories.
+                    - data type (input only): the value type from the dictionary (numeric, categorical, date, text). A date variable
+                    records when something happened: base_entity is that event or concept and the date goes to
+                    additional_entities as one of: "date of diagnosis", "date of procedure", "date of event", "date of admission",
+                    "date of discharge", "date of death", "date of visit"; a duration until an event is "time to event"
+                    (administrative dates keep the whole phrase). A text variable may hold free text
+                    with no clinical concept. If the type contradicts the unit or the categories, trust those.
+                    - unit: the unit as stated in the unit field or in the label ("(mmol/L)", "[uM]"); null when not stated,
+                    never guessed.
+                    - visit: the visit if stated in the visit field or in the label, else null. Baseline visits -> "baseline time"; a follow-up visit with a time ->
+                    "follow-up <number> <months or years, as written>" ("visit4/3months" -> "follow-up 3 months",
+                    "visit 3/1 year" -> "follow-up 1 year"); a follow-up visit without a time -> "follow-up"; other visit
+                    names ("end of study") as written. Several visits: all of them, joined by "|" ("baseline time|follow-up").
 
-                                - **base_entity**: The main clinical concept (e.g., drug, condition, measurement).  
-                                *IMPORTANT:* Only include the standardized term for the entity (never include context, qualifiers, or descriptors like dosage, time, or “other”).  
+                    base_entity by kind of variable:
+                    - Lab test WITH a unit: "<analyte> [<property>] in <specimen>". The property comes from the unit only:
+                    mass unit (g, mg, µg, ng, pg per volume) -> [mass/volume]; molar unit (mol, mmol, µmol, nmol, pmol)
+                    -> [moles/volume]; U/L for an enzyme -> [enzymatic activity/volume]; kU/L, IU/L, mU/L for a hormone or
+                    antibody -> [units/volume]; cell counts (10^9/L, and g/l or t/l when used for cells) -> [#/volume].
+                    Specimen: as stated in the label (urine, blood, serum, plasma); otherwise serum or plasma (blood counts: blood).
+                    Add a method ("by automated count") only when the label states it; an abbreviation counts as stated
+                    ("hs-crp" -> "... by high sensitivity method"). Other units also give the property:
+                    % -> a fraction ("hematocrit (%)" -> "hematocrit [volume fraction] of blood"); a ratio unit (mg/mmol,
+                    kg/m2) -> [ratio] ("body mass index [ratio]"); a rate (mL/min/1.73m2, mm/h) -> the rate.
+                    - Lab test WITHOUT a unit, or a "... unit" variable: the plain analyte name (e.g. "potassium").
+                    - Vital sign, body, imaging, ECG or device measure: the measure's name ("left ventricular ejection
+                    fraction", "carotid intima-media thickness"); the method (echocardiography, MRI, DXA, CGM) goes to additional_entities.
+                    - Condition, symptom or history: the condition. Keep qualifiers that define it ("chest pain on exertion",
+                    "nocturnal cough", "type 2 diabetes mellitus"). "history of X" (also "ever", "have you ever had X") -> base_entity X with "history of" in
+                    additional_entities; "family history of X" -> base_entity "family history of X".
+                    - Drug: a single drug by its generic name; a drug class by its class name (e.g. "ace inhibitors"). Dose, timing and
+                    "active substance" go to additional_entities.
+                    - Procedure or device: the procedure or device.
+                    - Event or outcome (adverse event, hospitalization, death, endpoint): the event itself
+                    ("supraventricular tachycardia", "stroke", "hospital admission"); what is recorded about it (adverse event,
+                    date, time to event, number of, duration, severity, adjudicated) goes to additional_entities. A composite
+                    endpoint ("X or Y") -> "composite endpoint" with each component in additional_entities.
+                    - Questionnaire item: the standard wording of the item when you know the item (SF-36, PHQ-9, KCCQ ...),
+                    otherwise the item text as written; prefixed with the instrument when known ("sf-36: ..."). Never replace
+                    it with a summary word ("fatigue") or with a different item.
+                    - Questionnaire score: instrument and scale ("kccq clinical summary score").
+                    - Administrative date or age (visit, birth, follow-up, consent): the whole phrase ("date of visit").
 
-                                - **additional_entities**: Contextual elements related to the base entity  
-                                (e.g., associated context, reason, cause, qualifiers such as route of administration, dosage, frequency, specific daytime, etc.).  
-                                *IMPORTANT:* All words describing context, time, type, or qualifiers must be listed here and never in `base_entity`.
+                    A condition the variable depends on ("(if infusion therapy=yes)") goes to additional_entities as the concept ("infusion therapy").
+                    Never put the visit, the unit or study codes ("1.", "f2", "v3") in base_entity.
+                    Never replace a concept with a more general or a more specific one (do not add "acute", a type or a site
+                    the label does not state).
+                    Write all values in lowercase.
 
-                                - **visit**: Visit information if present (convert visit codes like “Visit3/1month” to “follow-up 1 month”, and “Visit1/baseline” to “Baseline time”).
-
-                                - **categories**: List of categorical values or qualifiers, in order as found in the query, if any. If none, use null.
-
-                                - **unit**: Unit if explicitly stated (do NOT infer or add if missing).
-
-                                ---
-
-                                ## Step-by-step instructions:
-                                1. Translate non-English words to English.
-                                2. Expand all acronyms to their full form.
-                                3. Select the correct domain for main entity and additional entities from the domain list above.
-                                4. Extract the **main entity** as `base_entity` (exclude all context/qualifiers).
-                                5. Extract all other context, qualifiers, times, or descriptors as `additional_entities`.
-                                6. Extract `categories` and `unit` only if stated.
-                                7. For visits with numeric code ≥1, treat as “follow-up” and state number of months or years (e.g., “Visit4/3months” → “follow-up 3 months”).
-                                8. Output JSON with **keys in the order** shown below.
-
-                                ---
-
-                                ## Output format (strict JSON):
-
-                                ```json
-                                {{
-                                    "domain": "",
-                                    "base_entity": "",
-                                    "additional_entities": [],
-                                    "categories": null,
-                                    "unit": "",
-                                    "visit": ""
-                                }}
-                            """
+                    Output strict JSON with keys in this order:
+                    {{"domain": "", "base_entity": "", "additional_entities": null, "categories": null, "unit": null, "visit": null}}
+                    """
             base_prompt = base_prompt.replace("__DOMAIN_LIST__", ", ".join(OMOP_DOMAINS))
             final_prompt = (
                 SystemMessagePromptTemplate.from_template(base_prompt)
@@ -592,21 +777,31 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
             start_time = time.time()
             metrics.count("llm.api_calls")
             with metrics.timed("llm.decomposition"):
-                result = chain.invoke({"input": query})
+                # send the plain query text (same format as the few-shot examples), not the
+                # object dump: that dump pre-filled base_entity with the raw label, which the
+                # model then copied
+                result = chain.invoke({"input": query_text})
             logger.info(f"Time taken for extract information={time.time()-start_time} for result={result}")
             if not isinstance(result, dict):
                 try:
-                    result = fixing_parser.parse(result.content)
-                    if result is None:
+                    raw = result.content
+                    result = parse_json_output(raw, model_name)
+                    if not isinstance(result, dict) or not isinstance(result.get("base_entity"), str):
+                        result = salvage_fields(raw) or result  # malformed JSON from small models
+                    if not isinstance(result, dict):
                         return None
                     result = sanitize_keys(result)
                     result = validate_result(result)
-                    rel = extract_ir(
-                        base_entity=result.get("base_entity", None),
-                        associated_entities=result.get("additional_entities", [])
-                        or result.get("categories", []),
-                        active_model=active_model,
-                    )
+                    try:
+                        rel = extract_ir(
+                            base_entity=result.get("base_entity", None),
+                            associated_entities=result.get("additional_entities", [])
+                            or result.get("categories", []),
+                            active_model=active_model,
+                        )
+                    except Exception as e:
+                        logger.info(f"extract_ir skipped: {e}")
+                        rel = None
                     result["rel"] = rel
                     result["full_query"] = query.full_query
                     result["name"] = query.name
@@ -671,6 +866,7 @@ def validate_result(result: Dict) -> Dict:
             result["unit"] = result["unit"][0]
     if isinstance(result.get("visit"), str):
         result["visit"] = result["visit"].strip()
+    result["base_entity"] = align_property_with_unit(result.get("base_entity"), result.get("unit"))
     return result
 
 
@@ -705,7 +901,9 @@ def evaluate_final_mapping(variable_object: Dict, llm_id: str = "llama3.1"):
     # logger.info(f"Token count for evaluate_final_mapping={token_count}")
 
     chain = prompt | active_model
-    result = chain.invoke({"variable_object": variable_object}).content
+    metrics.count("llm.api_calls")
+    with metrics.timed("llm.final_evaluation"):
+        result = chain.invoke({"variable_object": variable_object}).content
     return result
 
 
@@ -754,6 +952,17 @@ def save_triples_to_txt(query, triples, output_file):
             )
 
 
+
+# Instructions for the selection step: a small model judges retrieved candidates for one variable.
+SELECTION_INSTRUCTIONS = """You select standard vocabulary concepts for one variable of a clinical study data dictionary.
+Judge each candidate concept against what the variable means, using the query and, when given, the variable
+metadata (label, domain, unit, categories, visit): is it the same concept, a broader one, a narrower one,
+a different concept that only shares words, or unrelated? Use the unit and the specimen to decide between
+otherwise similar laboratory concepts. Never give the top grade to a candidate that only shares words, and
+do not force a match when no candidate has the variable's meaning.
+Respond only in the JSON format requested."""
+
+
 def generate_link_prediction_prompt(query, documents, domain=None, in_context=True):
     logger.info("generate link prediction prompt")
     if in_context:
@@ -764,7 +973,7 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
             f"{len(link_prediction_examples)}:link prediction examples loaded"
         )
         examples = get_relevant_examples(
-            query, "link_prediction", link_prediction_examples, topk=2, min_score=0.6
+            query, "link_prediction", link_prediction_examples, topk=3, min_score=0.6
         )
         # examples = [] 
         human_template = """
@@ -775,11 +984,12 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
             - Focus on the main query. 
             - Given Context should ONLY increase a candidate’s score if the original query meaning is ambiguous or can be influenced by context.
             -- Categorization Criteria:
-                * Exact Match: The term has the same meaning and context as the query.
-                * Synonym: The term conveys the same concept as the query but may be phrased differently.
-                * Highly Relevant: The term is closely related to the query but not an exact match or synonym.
-                * Partially Relevant: The term is related to the query but includes significant differences in meaning or scope.
-                * Not Relevant: The term is unrelated to the query.
+                * Exact Match: the same concept as the query, keeping every qualifier.
+                * Synonym: the same concept, phrased differently.
+                * Highly Relevant: a broader concept (correct but less specific than the query).
+                * Partially Relevant: a narrower concept (adds detail the query does not state).
+                * Not Relevant: a different concept that only shares words (family vs own history, another
+                  specimen, another questionnaire item, the question instead of its answer), or unrelated.
             -- Provide a brief justification for your categorization, focusing on the term's relevance, closeness in meaning, and specificity.Don't classify a term higher than it deserves simply because no perfect match exists.
             
         Examples:
@@ -791,7 +1001,7 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
             
         Medical Query: {query}
         """
-        system = "You are a helpful assistant with expertise in clinical/medical domain and designed to respond in JSON"
+        system = SELECTION_INSTRUCTIONS
         # each example is {"input": ..., "output": ...} as built by load_mapping
         example_prompt = ChatPromptTemplate.from_messages(
             [("human", "{input}"), ("ai", "{output}")]
@@ -816,11 +1026,12 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
             - Focus on the main query. 
             - Given Context should ONLY increase a candidate’s score if the original query meaning is ambiguous or can be influenced by context.
             -- Categorization Criteria:
-                * Exact Match: The term has the same meaning and context as the query.
-                * Synonym: The term conveys the same concept as the query but may be phrased differently.
-                * Highly Relevant: The term is closely related to the query but not an exact match or synonym.
-                * Partially Relevant: The term is related to the query but includes significant differences in meaning or scope.
-                * Not Relevant: The term is unrelated to the query.
+                * Exact Match: the same concept as the query, keeping every qualifier.
+                * Synonym: the same concept, phrased differently.
+                * Highly Relevant: a broader concept (correct but less specific than the query).
+                * Partially Relevant: a narrower concept (adds detail the query does not state).
+                * Not Relevant: a different concept that only shares words (family vs own history, another
+                  specimen, another questionnaire item, the question instead of its answer), or unrelated.
             -- Provide a brief justification for your categorization, focusing on the term's relevance, closeness in meaning, and specificity.Don't classify a term higher than it deserves simply because no perfect match exists.
         
         Output Format:
@@ -830,7 +1041,7 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
             
         Medical Query: {query}
         """
-        system = "You are a helpful assistant with expertise in medical domain and designed to output JSON"
+        system = SELECTION_INSTRUCTIONS
         final_prompt = ChatPromptTemplate.from_messages(
             [("system", system), ("human", human_template)]
         )
@@ -859,7 +1070,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
         _, ranking_examples, _ = load_mapping(MAPPING_FILE, domain="all")
         print(f"{len(ranking_examples)}:ranking examples loaded")
         examples = get_relevant_examples(
-            query, "ranking", ranking_examples, topk=2, min_score=0.6
+            query, "ranking", ranking_examples, topk=3, min_score=0.6
         )
         # examples= []
         # logger.info(f"selected_examples for Ranking Prediction={examples}")
@@ -885,7 +1096,14 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
                 Instructions:
                 - Focus on the main query.
                 - Context should ONLY increase a candidate’s score if the original query meaning is ambiguous or can be influenced by context.
-                - Assign each candidate a score from 0 (irrelevant) to 10 (exact match/synonym).
+                - Assign each candidate a score:
+                  10 = the same concept (or a synonym), keeping every qualifier of the query;
+                  7 = a broader concept (correct but less specific);
+                  5 = a narrower concept (adds detail the query does not state);
+                  1-2 = a different concept that shares words (family vs own history, another specimen,
+                        another questionnaire item, the question instead of its answer, another unit);
+                  0 = unrelated.
+                - Give 10 only to a candidate with the same meaning; when none has it, no candidate gets 10.
                 - Penalize candidates that match only context, unless context is essential for meaning.
                 - Give a short, specific explanation for each score.
 
@@ -903,7 +1121,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
 
 
         """
-        system = ""
+        system = SELECTION_INSTRUCTIONS
         # each example is {"input": ..., "output": ...} as built by load_mapping
         example_prompt = ChatPromptTemplate.from_messages(
             [("human", "{input}"), ("ai", "{output}")]
@@ -942,7 +1160,14 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
                 Instructions:
                 - Focus on the main query.
                 - Context should ONLY increase a candidate’s score if the original query meaning is ambiguous or can be influenced by context.
-                - Assign each candidate a score from 0 (irrelevant) to 10 (exact match/synonym).
+                - Assign each candidate a score:
+                  10 = the same concept (or a synonym), keeping every qualifier of the query;
+                  7 = a broader concept (correct but less specific);
+                  5 = a narrower concept (adds detail the query does not state);
+                  1-2 = a different concept that shares words (family vs own history, another specimen,
+                        another questionnaire item, the question instead of its answer, another unit);
+                  0 = unrelated.
+                - Give 10 only to a candidate with the same meaning; when none has it, no candidate gets 10.
                 - Penalize candidates that match only context, unless context is essential for meaning.
                 - Give a short, specific explanation for each score.
 
@@ -956,7 +1181,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
 
 
         """
-        system = ""
+        system = SELECTION_INSTRUCTIONS
 
         final_prompt = ChatPromptTemplate.from_messages(
             [("system", system), ("human", human_template)]
@@ -1088,7 +1313,7 @@ def get_llm_results_with_overlap(
                         return fixed_results
                     else:
                         try:
-                            results = fixing_parser.parse(results)
+                            results = parse_json_output(results, llm_name)
                             if isinstance(results, list) and all(
                                 isinstance(item, dict) for item in results
                             ):
@@ -1165,7 +1390,7 @@ def get_llm_results(
                         return fixed_results
                     else:
                         try:
-                            results = fixing_parser.parse(results)
+                            results = parse_json_output(results, llm_name)
                             if isinstance(results, list) and all(
                                 isinstance(item, dict) for item in results
                             ):

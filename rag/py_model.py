@@ -28,6 +28,9 @@ class QueryDecomposedModel(BaseModel):
     original_label: str = Field(
         default=None, description="Original label for the query."
     )
+    data_type: Optional[str] = Field(
+        default=None, description="Value type from the dictionary: numeric, categorical, date or text."
+    )
     rel: Optional[str] = Field(default=None, description="Relationship if available.")
 
     # rel: Optional[List[Dict]] = Field(default=None, description="Relationship if available.")

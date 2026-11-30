@@ -18,9 +18,118 @@ from .llm_chain import pass_to_chat_llm_chain, extract_information
 # from .eval import evaluate_with_multiple_mappings
 from .py_model import QueryDecomposedModel, ProcessedResultsModel, RetrieverResultsModel
 from .sql import DataManager
-from .param import DB_FILE, MAPPING_FILE
+from . import vocab_graph
+from .param import DB_FILE, MAPPING_FILE, LOG_FILE
 from . import metrics
 from . import utils as _utils
+import json
+import os
+import re
+import threading
+
+# Domain filters are set on the shared retrievers before each search, so filter + search
+# must not interleave between parallel rows.
+_RETRIEVER_LOCK = threading.Lock()
+
+
+def parallel_rows():
+    """Rows mapped at the same time (CDE_PARALLEL_ROWS, default 4; 1 = one after another)."""
+    value = os.getenv("CDE_PARALLEL_ROWS", "4").strip()
+    try:
+        n = int(value)
+    except ValueError:
+        raise ValueError(f"CDE_PARALLEL_ROWS must be a whole number, got {value!r}")
+    if n < 1:
+        raise ValueError(f"CDE_PARALLEL_ROWS must be at least 1, got {n}")
+    return n
+
+
+def label_extra_candidates():
+    """Extra candidates from a second search with the original label (CDE_LABEL_EXTRA_CANDIDATES,
+    default 5; 0 = search with the decomposed term only)."""
+    value = os.getenv("CDE_LABEL_EXTRA_CANDIDATES", "5").strip()
+    try:
+        n = int(value)
+    except ValueError:
+        raise ValueError(f"CDE_LABEL_EXTRA_CANDIDATES must be a whole number, got {value!r}")
+    if n < 0:
+        raise ValueError(f"CDE_LABEL_EXTRA_CANDIDATES must be 0 or more, got {n}")
+    return n
+
+
+def joined_query(main_term, context, label):
+    """The main entity and its context joined in the order the label states them
+    ("systolic blood pressure" + ["lying"], label "BP syst lying" -> "systolic blood pressure lying").
+    A pre-coordinated concept (lying systolic blood pressure) is then found even when the label itself
+    is too noisy to find it. Parts not in the label keep their order after the main entity."""
+    parts = [str(main_term or "").strip().lower()] + [str(c).strip().lower() for c in (context or []) if str(c).strip()]
+    if len(parts) < 2 or not parts[0]:
+        return None
+    lab = " ".join(str(label or "").lower().split())
+
+    def position(i_part):
+        i, part = i_part
+        at = lab.find(part)
+        if at < 0:  # the main entity is often reworded; anchor it at 0 so unplaced context follows it
+            at = 0 if i == 0 else len(lab) + i
+        return (at, i)
+
+    return " ".join(p for _, p in sorted(enumerate(parts), key=position))
+
+
+def main_entity_candidates(main_term, label, retriever, domain, is_omop_data, topk, context=None):
+    """Candidates for the main entity: the decomposed term, plus up to CDE_LABEL_EXTRA_CANDIDATES new
+    ones each from a search with the original label (retrieval depends on wording, e.g. 'thiazide' vs
+    the label's own words) and with the main entity joined to its context (pre-coordinated concepts)."""
+    docs = list(retriever_docs(main_term, retriever, domain=domain, is_omop_data=is_omop_data, topk=topk))
+    extra_n = label_extra_candidates()
+    if not extra_n:
+        return docs
+    key = lambda d: d.metadata.get("sid") or d.metadata.get("label")  # noqa: E731
+    done = {" ".join(str(main_term or "").lower().split())}
+    for name, q in (("label", " ".join(str(label or "").lower().split())),
+                    ("joined", joined_query(main_term, context, label))):
+        if not q or q in done:
+            continue
+        done.add(q)
+        seen = {key(d) for d in docs}
+        extra = [d for d in retriever_docs(q, retriever, domain=domain, is_omop_data=is_omop_data,
+                                           topk=topk) if key(d) not in seen][:extra_n]
+        metrics.count(f"retrieval.{name}_extra_candidates", len(extra))
+        docs += extra
+    return docs
+
+
+_STOP = {"of", "in", "the", "a", "an", "and", "or", "for", "with", "to", "by", "at", "on", "from"}
+
+
+def _content_words(text):
+    words = re.findall(r"[a-z0-9]+", str(text or "").lower())
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if w not in _STOP}
+
+
+def context_covered_by(context, concept_name):
+    """Context terms the chosen main concept already states (all their words are in its name):
+    "lying" when "lying systolic blood pressure" was chosen, "serum" for "creatinine measurement, serum".
+    They are not mapped again as separate context concepts."""
+    name = _content_words(concept_name)
+    if not name:
+        return []
+    return [c for c in (context or []) if _content_words(c) and _content_words(c) <= name]
+
+
+def category_context_query():
+    """Categories are also searched as "<variable label>: <category>" (CDE_CATEGORY_CONTEXT, default 1).
+    Questionnaire answers are often pre-coordinated with their question ("SF-36 ...: 2 (Very good)")
+    and are not found by the category alone; generic answers ("Yes") are found only by the category
+    alone, so both searches are made and their candidates combined."""
+    return os.getenv("CDE_CATEGORY_CONTEXT", "1").strip() not in ("0", "false", "no")
+
+
+# a category is taken straight from the variable's answer list when its best string match scores
+# at least this and is strictly better than the next answer (97% correct on the reviewed dictionaries)
+ANSWER_PICK_SCORE = 90
+ANSWER_CANDIDATES = 10
 
 
 def exact_match_found(*args, **kwargs):
@@ -55,16 +164,194 @@ RETRIEVER_CACHE = {}
 #         return None
 
 
+_CONCEPT_SEARCH = None
+
+
+def concept_collection():
+    """The concept collection searched for candidates (CDE_CONCEPT_COLLECTION, default concept_mapping_2).
+    Set it to concept_mapping_1 for the old LangChain collection plus Athena API."""
+    return os.getenv("CDE_CONCEPT_COLLECTION", "concept_mapping_2").strip()
+
+
+def _v2_filter(domain, topk):
+    """The domain filter of the old collection (vector_index.update_qdrant_search_filter), with its
+    payload keys renamed to concept_mapping_2's ("metadata.vocab" -> "vocab", "metadata.is_standard" ->
+    "standard"), so both collections search the same vocabularies per domain."""
+    from types import SimpleNamespace
+    from qdrant_client.http import models as rest
+    from .vector_index import update_qdrant_search_filter
+
+    flt = update_qdrant_search_filter(SimpleNamespace(search_kwargs={}), domain=domain, topk=topk).search_kwargs.get("filter")
+
+    def rename(c):
+        if isinstance(c, rest.Filter):
+            return rest.Filter(**{part: [rename(x) for x in getattr(c, part)] if getattr(c, part) else None
+                                  for part in ("must", "should", "must_not")})
+        if isinstance(c, rest.FieldCondition):
+            key = c.key.removeprefix("metadata.")
+            return c.model_copy(update={"key": "standard" if key == "is_standard" else key})
+        return c
+
+    return rename(flt) if flt is not None else None
+
+
+_UCUM = None
+
+
+def _unit_key(unit, case=False):
+    """Unit text as compared with UCUM codes: no spaces or [brackets], µ as u, ^ as *, a leading "x" before a
+    number dropped ("x10^9/L" -> "10*9/L", "mm[Hg]" -> "mmHg"); lower case unless case=True."""
+    u = str(unit or "").strip().replace("µ", "u").replace("μ", "u").replace("^", "*")
+    u = re.sub(r"^[x×]\s*(?=\d)", "", u)
+    u = re.sub(r"[\s\[\]]", "", u)
+    return u if case else u.lower()
+
+
+def _ucum_codes(search):
+    """Standard UCUM concepts of the collection as (code, concept id, payload), read once."""
+    global _UCUM
+    if _UCUM is None:
+        from qdrant_client.http import models as rest
+        flt = rest.Filter(must=[rest.FieldCondition(key="vocab", match=rest.MatchValue(value="ucum")),
+                                rest.FieldCondition(key="standard", match=rest.MatchValue(value="S"))])
+        units, offset = [], None
+        while True:
+            points, offset = search.qc.scroll(search.name, scroll_filter=flt, limit=1000, offset=offset,
+                                              with_payload=True, with_vectors=False)
+            units += [(str(p.payload.get("code", "")), int(p.id), p.payload) for p in points if p.payload.get("code")]
+            if offset is None:
+                break
+        _UCUM = units
+        logger.info(f"UCUM codes loaded from {search.name}: {len(units)}")
+    return _UCUM
+
+
+def ucum_lookup(unit, units):
+    """UCUM concepts whose code is the unit as written. UCUM codes are case-sensitive ("g" gram, "G" gauss;
+    "mU" milli-unit, "MU" mega-unit), dictionaries are not: a code with the same case wins; otherwise the
+    case-insensitive match, preferring lower-case codes (the common clinical units: g, s, h, mmol).
+    Annotated codes ("g{creat}", "%{HbA1c}") match only when the annotation is written too."""
+    exact, folded = _unit_key(unit, case=True), _unit_key(unit)
+    if not folded:
+        return []
+    same_case = [u for u in units if _unit_key(u[0], case=True) == exact]
+    if same_case:
+        return sorted(same_case, key=lambda u: "[" in u[0])
+    other = [u for u in units if "{" not in u[0] and _unit_key(u[0]) == folded]
+    return sorted(other, key=lambda u: (u[0] != u[0].lower(), "[" in u[0]))
+
+
+_PREFIXES = None
+
+
+def unit_prefixes(units):
+    """Unit prefixes learned from the UCUM concepts themselves: when code A is code B with a prefix and
+    name A is name B with a prefix ("mg" milligram, "g" gram), that prefix pair counts once ("m" -> "milli").
+    A prefix is kept when one name wins most of its pairs."""
+    global _PREFIXES
+    if _PREFIXES is None:
+        from collections import Counter, defaultdict
+        by_code = {code: payload["name"].lower() for code, _, payload in units}
+        votes = defaultdict(Counter)
+        for code, name in by_code.items():
+            for n in (1, 2):
+                base = code[n:]
+                if len(code) > n and base in by_code and name.endswith(by_code[base]) and name != by_code[base]:
+                    word = name[: -len(by_code[base])]
+                    if word.isalpha():
+                        votes[code[:n]][word] += 1
+        _PREFIXES = {}
+        for prefix, words in votes.items():
+            word, n = words.most_common(1)[0]
+            if n >= 3 and n >= 0.8 * sum(words.values()):
+                _PREFIXES[prefix] = word
+        logger.info(f"Unit prefixes learned from UCUM: {_PREFIXES}")
+    return _PREFIXES
+
+
+def expand_unit(unit, units):
+    """A unit written as prefix + atom over prefix + atom, spelled out with the names of UCUM's own atoms and
+    the prefixes learned from them (unit_prefixes)
+    ("mU/L" -> "milliunit per liter", "ng/dl" -> "nanogram per deciliter"), for units that are not themselves
+    a UCUM code. None when a part is not prefix + atom. The atom is matched with its case first."""
+    atoms_case, atoms_fold = {}, {}
+    for code, _, payload in units:
+        if re.fullmatch(r"\[?[A-Za-z%]+\]?", code):
+            atoms_case.setdefault(_unit_key(code, case=True), payload["name"])
+            atoms_fold.setdefault(_unit_key(code), []).append((code, payload["name"]))
+
+    def atom(t):
+        if t in atoms_case:
+            return atoms_case[t]
+        found = sorted(atoms_fold.get(t.lower(), []), key=lambda c: c[0] != c[0].lower())
+        return found[0][1] if found else None
+
+    prefixes = unit_prefixes(units)
+    names = []
+    for part in _unit_key(unit, case=True).split("/"):
+        if not part:
+            return None
+        name = atom(part) if len(part) > 1 or part in atoms_case else None
+        if name is None:
+            for n in (2, 1):  # longest learned prefix first ("da" before "d")
+                if len(part) > n and part[:n] in prefixes and atom(part[n:]):
+                    name = prefixes[part[:n]] + atom(part[n:])
+                    break
+        if name is None:
+            name = atom(part)
+        if name is None:
+            return None
+        names.append(name.lower())
+    return " per ".join(names)
+
+
+def _v2_docs(query, domain, topk):
+    """Candidates from concept_mapping_2 as LangChain Documents with the old metadata keys
+    (label, sid, scode, vocab, domain, concept_class, is_standard, has_answers, synonyms)."""
+    global _CONCEPT_SEARCH
+    from langchain_core.documents import Document
+    from .concept_collection import ConceptSearch
+
+    if _CONCEPT_SEARCH is None:
+        _CONCEPT_SEARCH = ConceptSearch(concept_collection())
+    hits = _CONCEPT_SEARCH.ranked(query, k=max(topk, 10), query_filter=_v2_filter(domain, topk))
+    if str(domain).strip().lower() == "unit":
+        # a unit is written as its UCUM code ("mmol/l"); the collection embeds names ("millimole per liter")
+        units = _ucum_codes(_CONCEPT_SEARCH)
+        by_code = [(cid, payload, 1.0) for _, cid, payload in ucum_lookup(query, units)]
+        expanded = None if by_code else expand_unit(query, units)
+        if expanded and expanded != str(query).lower():
+            by_code = _CONCEPT_SEARCH.ranked(expanded, k=5, query_filter=_v2_filter(domain, topk))[:2]
+        seen = {cid for cid, _, _ in by_code}
+        hits = by_code + [h for h in hits if h[0] not in seen]
+    return [Document(page_content=p.get("name", ""), metadata={
+        "label": p.get("name", ""), "sid": cid, "scode": p.get("code", ""), "vocab": p.get("vocab", ""),
+        "domain": p.get("domain", ""), "concept_class": p.get("concept_class", ""),
+        "is_standard": p.get("standard", ""), "has_answers": "yes" if p.get("has_answers") else "",
+        "answer_of": "", "synonyms": ";;".join(p.get("synonyms") or []), "rrf_score": score})
+        for cid, p, score in hits]
+
+
 def retriever_docs(query, retriever, domain="all", is_omop_data=False, topk=10):
-    if is_omop_data:
-        if COMPRESSED_RETRIEVER:
-            retriever = update_compressed_merger_retriever(retriever, domain, topk=topk)
-        else:
-            retriever = update_merger_retriever(retriever, domain, topk=topk)
+    if concept_collection() != "concept_mapping_1":
+        try:
+            metrics.seen("vector.query", f"{domain}|{query}")
+            with _RETRIEVER_LOCK, metrics.timed("vector.search"):
+                results = _v2_docs(query, domain, topk)
+            return filter_results(query, results)[:10]
+        except Exception as e:
+            logger.error(f"Error retrieving docs from {concept_collection()}: {e}", exc_info=True)
+            return []
     try:
         metrics.seen("vector.query", f"{domain}|{query}")
-        with metrics.timed("vector.search"):
-            results = retriever.invoke(query)
+        with _RETRIEVER_LOCK:
+            if is_omop_data:
+                if COMPRESSED_RETRIEVER:
+                    retriever = update_compressed_merger_retriever(retriever, domain, topk=topk)
+                else:
+                    retriever = update_merger_retriever(retriever, domain, topk=topk)
+            with metrics.timed("vector.search"):
+                results = retriever.invoke(query)
         unique_results = filter_results(query, results)
         if unique_results:
             unique_results = unique_results[:10]
@@ -88,6 +375,75 @@ def empty_result_for(query_obj: QueryDecomposedModel) -> dict:
     return result
 
 
+# every finished row is appended here at once (one JSON object per line), so a run that is stopped or
+# crashes keeps the rows it already mapped
+ROWS_FILE = os.path.splitext(LOG_FILE)[0] + "_rows.jsonl"
+_rows_lock = threading.Lock()
+
+
+def save_row(result):
+    try:
+        with _rows_lock, open(ROWS_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(result, default=str, ensure_ascii=False) + "\n")
+    except Exception as e:
+        logger.info(f"Could not save row to {ROWS_FILE}: {e}")
+
+
+def row_timeout():
+    """Seconds one row may take (CDE_ROW_TIMEOUT, default 600; 0 = no limit). A row that takes longer
+    (e.g. a stuck LLM call or parser) gets an empty result and the run goes on."""
+    try:
+        return max(0, int(os.getenv("CDE_ROW_TIMEOUT", "600")))
+    except ValueError:
+        return 600
+
+
+def run_rows(fn, items, workers, timeout, on_timeout):
+    """fn(item) for every item, `workers` at a time, results in input order.
+
+    Unlike ThreadPoolExecutor, a row that exceeds `timeout` seconds is given up: its result is
+    on_timeout(item), a fresh worker takes its place, and the stuck thread (a daemon) cannot keep the
+    run or the interpreter from finishing. Python cannot stop a running thread, so the stuck call
+    keeps running in the background until the process ends."""
+    import queue
+    n = len(items)
+    results, started = [None] * n, [None] * n
+    done = [threading.Event() for _ in range(n)]
+    todo = queue.Queue()
+    for i in range(n):
+        todo.put(i)
+
+    def worker():
+        while True:
+            try:
+                i = todo.get_nowait()
+            except queue.Empty:
+                return
+            started[i] = time.monotonic()
+            try:
+                results[i] = fn(items[i])
+            except Exception as e:  # fn handles its own errors; this is a last resort
+                logger.error(f"Row {i} failed: {e}", exc_info=True)
+                results[i] = on_timeout(items[i])
+            done[i].set()
+
+    def start_worker():
+        threading.Thread(target=worker, daemon=True).start()
+
+    for _ in range(max(1, min(workers, n))):
+        start_worker()
+    for i in range(n):
+        while not done[i].wait(1):
+            if timeout and started[i] is not None and time.monotonic() - started[i] > timeout:
+                logger.error(f"Row {i} ({items[i][1].name if items[i][1] else ''}) exceeded {timeout}s; "
+                             f"left empty, run continues")
+                metrics.count("row.timeout")
+                results[i] = on_timeout(items[i])
+                done[i].set()
+                start_worker()  # replaces the stuck worker
+    return results
+
+
 def map_data(
     data,
     retriever,
@@ -101,19 +457,20 @@ def map_data(
 ):
     COMPRESSED_RETRIEVER = compressed_retriever  # to use global variable
 
-    db = DataManager(DB_FILE, initial_json=MAPPING_FILE)
+    db = DataManager(DB_FILE, initial_json=MAPPING_FILE)  # seeds the cache once, before workers start
     global RETRIEVER_CACHE
-    # start_time = time.time()
-    # max_queries = len(data)  # 282
-    results = []
-    training_examples= []
     metrics.reset()
-    # exactly one result per input item, in input order, so results can be written
-    # back next to the input rows (failed rows get an empty placeholder result)
-    for _, item in enumerate(data):
+    workers = parallel_rows()
+
+    def map_one(item):
+        """Map one row; returns (result, training example or None)."""
         query_obj = item[1]
-        query_result = None
+        query_result, example = None, None
+        # sqlite connections may only be used (and closed) by the thread that opened them:
+        # each row opens its own connection to the cache (read only) and closes it when done
+        row_db = None
         try:
+            decomposed_query_object = None
             if query_obj:
                 query_result, decomposed_query_object = full_query_processing_db(
                     query_text=query_obj,
@@ -121,7 +478,7 @@ def map_data(
                     llm_name=llm_name,
                     is_omop_data=is_omop_data,
                     topk=topk,
-                    datamanager=db,
+                    datamanager=(row_db := DataManager(DB_FILE)),
                 )
             if query_result and decomposed_query_object:
                 query_result = perform_mapping_eval_for_variable(
@@ -133,16 +490,13 @@ def map_data(
                 query_result["visits"] = decomposed_query_object.visit if decomposed_query_object.visit else None
                 query_result["additional entities"] = "|".join(decomposed_query_object.additional_entities) if decomposed_query_object.additional_entities else None
                 query_result["units"] = decomposed_query_object.unit if query_obj.unit else None
-                # only data dictionaries are mapped to OMOP ids; public benchmark
-                # datasets (CUI sids) must not feed the cache or the few-shot examples
+                # The LLM's own check ("prediction") is kept in the output for the reviewer but
+                # does NOT feed the cache: self-judged results were wrong far more often than
+                # they claimed and spread through the cache. Only reviewed mappings may become
+                # knowledge (review workflow). Candidate few-shot examples still go to the
+                # separate *_new list, which is never used for prompting until reviewed.
                 if custom_data and query_result["prediction"].strip().lower() == "correct":
-                    training_examples.append(
-                        {
-                            "input": query_obj,
-                            "output": query_result
-                        }
-                    )
-                    db.insert_many(convert_row_to_entities(query_result))
+                    example = {"input": query_obj, "output": query_result}
                 logger.info(f"Query result after processing: {query_result}")
             else:
                 logger.info(f"No mapping produced for item: {item}")
@@ -150,9 +504,22 @@ def map_data(
         except Exception as e:
             logger.error(f"Error mapping item {item}: {e}", exc_info=True)
             query_result = empty_result_for(query_obj)
-        results.append(query_result)
+        finally:
+            if row_db is not None:
+                row_db.close_connection()
         metrics.count("row")
-        # time.sleep(0.05)  # Adjusted to be more appropriate than 0.0005
+        save_row(query_result)
+        return query_result, example
+
+    # exactly one result per input item, in input order, so results can be written
+    # back next to the input rows (failed rows get an empty placeholder result)
+    logger.info(f"Mapping {len(data)} rows, {workers} at a time (CDE_PARALLEL_ROWS)")
+    timeout = row_timeout()
+    logger.info(f"Row time limit: {timeout or 'none'} s (CDE_ROW_TIMEOUT); finished rows: {ROWS_FILE}")
+    mapped = run_rows(map_one, data, workers, timeout,
+                      on_timeout=lambda item: (empty_result_for(item[1]), None))
+    results = [r for r, _ in mapped]
+    training_examples = [e for _, e in mapped if e]
 
     # end_time = time.time()
     # total_time = end_time - start_time
@@ -305,15 +672,18 @@ def temp_process_query_details_db(
                     )
                     variable_label_matches, _ = process_retrieved_docs(
                         main_term,
-                        retriever_docs(
+                        main_entity_candidates(
                             main_term,
+                            original_query_obj.original_label,
                             retriever_cache,
                             domain=llm_query_obj.domain,
                             is_omop_data=is_omop_data,
                             topk=topk,
+                            context=llm_query_obj.additional_entities,
                         ),
                         llm_name,
                         llm_query_obj.domain,
+                        metadata=variable_metadata(original_query_obj, llm_query_obj.domain),
                     )
                     # llm_query_obj.name = original_query_obj.name
             # additional_entities = llm_query_obj.additional_entities
@@ -324,6 +694,14 @@ def temp_process_query_details_db(
             logger.info(
                 f"main_term={main_term}, context={llm_query_obj.additional_entities}, categories={llm_query_obj.categories}, domain={llm_query_obj.domain}, unit={llm_query_obj.unit}"
             )
+            if llm_query_obj.additional_entities and variable_label_matches:
+                # a pre-coordinated main concept already states some context ("lying systolic blood pressure")
+                covered = context_covered_by(llm_query_obj.additional_entities, variable_label_matches[0].label)
+                if covered:
+                    logger.info(f"Context already in main concept {variable_label_matches[0].label!r}: {covered}")
+                    metrics.count("context.covered_by_main_concept", len(covered))
+                    llm_query_obj.additional_entities = [
+                        c for c in llm_query_obj.additional_entities if c not in covered] or None
             if llm_query_obj.additional_entities:
                 logger.info(f"Processing additional entities: {llm_query_obj.additional_entities}")
                 # first check if the additional entities are in the RESERVOIR
@@ -343,6 +721,20 @@ def temp_process_query_details_db(
                     if llm_query_obj.additional_entities
                     else {}
                 )
+                if variable_label_matches and isinstance(additional_entities_matches, dict):
+                    # a context term mapped to the main concept itself adds nothing ("24 hour urine" ->
+                    # "sodium [mass/time] in 24 hour urine" when that is also the variable's concept)
+                    main = variable_label_matches[0]
+                    same = lambda m: (getattr(m, "omop_id", None) == main.omop_id  # noqa: E731
+                                      or str(getattr(m, "label", "")).lower() == str(main.label).lower())
+                    for entity, found in list(additional_entities_matches.items()):
+                        if found and any(same(m) for m in found):
+                            metrics.count("context.same_as_main_concept")
+                            kept = [m for m in found if not same(m)]
+                            if kept:
+                                additional_entities_matches[entity] = kept
+                            else:  # an empty list would break the output formatting (docs[0])
+                                del additional_entities_matches[entity]
             if llm_query_obj.categories:
                 logger.info(f"Processing categories: {llm_query_obj.categories}")
                 categories_matches = (
@@ -356,15 +748,20 @@ def temp_process_query_details_db(
                         is_omop_data=is_omop_data,
                         topk=topk,
                         db=db,
+                        variable_ids=[m.omop_id for m in (variable_label_matches or [])
+                                      if getattr(m, "omop_id", None) not in (None, "na")],
+                        variable_label=llm_query_obj.original_label or original_query_obj.original_label,
                     )
                     if llm_query_obj.categories
                     else {}
                 )
             if llm_query_obj.visit:
                 logger.info(f"Processing visit: {llm_query_obj.visit}")
-                visit_matches = process_values_db(
+                # several visits ("baseline time|follow-up") are mapped one by one
+                visits = [v.strip() for v in str(llm_query_obj.visit).split("|") if v.strip()]
+                found = process_values_db(
                         main_term,
-                        [llm_query_obj.visit],
+                        visits,
                         retriever_cache,
                         llm_name,
                         domain="visit",
@@ -372,12 +769,10 @@ def temp_process_query_details_db(
                         is_omop_data=is_omop_data,
                         topk=topk,
                         db=db,
-                    
-                    
-                )  # its dict
-                if visit_matches:
-                    logger.info(f"Visit matches found: {visit_matches[llm_query_obj.visit]}")
-                    visit_matches = visit_matches[llm_query_obj.visit] if llm_query_obj.visit in visit_matches else []
+                ) or {}  # its dict
+                # an empty list, not {}, when no visit concept is accepted ({} crashed the row)
+                visit_matches = [m for v in visits for m in (found.get(v) or [])]
+                logger.info(f"Visit matches found: {visit_matches}")
                     # logger.info(f"Visit matches after processing: {visit_matches}")
                 
             # if rel:
@@ -425,9 +820,25 @@ def temp_process_query_details_db(
 
 
 
+def variable_metadata(query_obj, domain=None):
+    """The variable's metadata as one text for the selection step: label, domain, unit, categories,
+    visit and formula, so candidates are judged on the whole data element, not its name alone."""
+    if query_obj is None:
+        return None
+    parts = [("label", getattr(query_obj, "original_label", None)), ("domain", domain or getattr(query_obj, "domain", None)),
+             ("data type", getattr(query_obj, "data_type", None)),
+             ("unit", getattr(query_obj, "unit", None)),
+             ("categories", "|".join((getattr(query_obj, "categories", None) or [])[:12]) or None),
+             ("visit", getattr(query_obj, "visit", None)), ("formula", getattr(query_obj, "formula", None))]
+    text = "; ".join(f"{k}: {v}" for k, v in parts if v not in (None, "", "all"))
+    return f"variable metadata: {text}" if text else None
+
+
 def process_retrieved_docs(
-    query, docs, llm_name=None, domain=None, belief_threshold=0.8
+    query, docs, llm_name=None, domain=None, belief_threshold=0.8, metadata=None
 ):
+    """Exact string match on the query first; otherwise the LLM ranks the candidates, seeing the
+    query plus the variable's metadata (unit, categories, label ...) when given."""
     # logger.info_docs(docs)
     if docs and len(docs) > 0:
         if matched_docs := exact_match_found(
@@ -440,7 +851,7 @@ def process_retrieved_docs(
             if domain_specific_docs is None or len(domain_specific_docs) == 0:
                 return [], False
             llm_ranks, match_found = pass_to_chat_llm_chain(
-                query,
+                f"{query}\n{metadata}" if metadata else query,
                 domain_specific_docs,
                 llm_name=llm_name,
                 domain=domain,
@@ -485,6 +896,8 @@ def process_values_db(
     is_omop_data=False,
     topk=10,
     db: DataManager = None,
+    variable_ids=None,
+    variable_label=None,
 ):
     if isinstance(values, str):
         values = [values]
@@ -492,6 +905,11 @@ def process_values_db(
     all_values = {}
     if not values:
         return all_values
+    is_category = values_type == "categories"
+    answers = vocab_graph.answer_docs(variable_ids) if is_category and variable_ids else []
+    if answers:
+        logger.info(f"answer list of variable concept {variable_ids}: {len(answers)} answers")
+    with_context = is_category and bool(variable_label) and category_context_query()
     for q_value in values:
         # q_value = str(q_value).strip().lower()
         if q_value:
@@ -500,6 +918,15 @@ def process_values_db(
                 logger.info(f"found value in RESERVOIR={q_value} = {result}")
                 all_values[q_value] = result
             else:
+                ranked_answers = vocab_graph.rank_answers(q_value, answers) if answers else []
+                if ranked_answers:
+                    best = ranked_answers[0][0]
+                    second = ranked_answers[1][0] if len(ranked_answers) > 1 else -1
+                    if best >= ANSWER_PICK_SCORE and best > second:
+                        logger.info(f"category {q_value!r} matched in answer list: {ranked_answers[0][1].metadata['label']}")
+                        metrics.count("match.answer_list")
+                        all_values[q_value] = post_process_candidates([ranked_answers[0][1]], max=1)
+                        continue
                 contextaware_value_results = []
                 value_results = retriever_docs(
                     q_value,
@@ -508,6 +935,21 @@ def process_values_db(
                     is_omop_data=is_omop_data,
                     topk=topk,
                 )
+                if is_category and (ranked_answers or with_context):
+                    # order: the variable's own answers, then the category search, then the
+                    # "<variable label>: <category>" search; duplicates dropped
+                    key = lambda d: d.metadata.get("sid") or d.metadata.get("label")  # noqa: E731
+                    from_answers = [d for _, d in ranked_answers[:ANSWER_CANDIDATES]]
+                    from_context = retriever_docs(f"{variable_label}: {q_value}", retriever, domain=domain,
+                                                  is_omop_data=is_omop_data, topk=topk) if with_context else []
+                    seen = set()
+                    combined = []
+                    for d in from_answers + list(value_results or []) + list(from_context or []):
+                        if key(d) not in seen:
+                            seen.add(key(d))
+                            combined.append(d)
+                    metrics.count("retrieval.category_extra_candidates", len(combined) - len(value_results or []))
+                    value_results = combined
                 if values_type == "additional":
                     contextaware_value_results = retriever_docs(
                         f"{q_value},{main_term}",
@@ -534,6 +976,9 @@ def process_values_db(
                     ):
                         if values_type == "additional":
                             q_value_ = f"{q_value}, context: {main_term}"
+                        elif with_context or ranked_answers:
+                            # the category alone is ambiguous ("some problems"): give its variable
+                            q_value_ = f"{q_value}, answer to: {variable_label or main_term}"
                         else:
                             q_value_ = q_value
                         updated_results, _ = pass_to_chat_llm_chain(

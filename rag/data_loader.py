@@ -134,6 +134,25 @@ def clean_text(text):
     return text
 
 
+
+DATA_TYPES = {"date": ("datetime", "date", "time", "timestamp"),
+              "text": ("str", "string", "text", "char", "varchar"),
+              "numeric": ("int", "integer", "float", "double", "num", "numeric", "decimal", "real", "number"),
+              "categorical": ("cat", "categorical", "bool", "boolean", "binary", "factor")}
+
+
+def normalize_data_type(vartype, has_categories=False, unit=None):
+    """VARTYPE as one of numeric, categorical, date, text (None when missing or unknown).
+    Listed categories make a variable categorical even when its codes are stored as integers."""
+    t = str(vartype or "").strip().lower()
+    if not t or t == "nan":
+        return "categorical" if has_categories else None
+    kind = next((k for k, names in DATA_TYPES.items() if t in names), None)
+    if has_categories and kind in ("numeric", None):
+        return "categorical"
+    return kind
+
+
 def custom_data_loader(source_path):
     """
     Loads and processes data from a CSV file. Checks if the file is already mapped based on specific columns.
@@ -307,7 +326,10 @@ def custom_data_loader(source_path):
             
 
             # Construct the 'full_query' string
+            data_type = normalize_data_type(row.get("vartype", None), bool(categories), unit)
             full_query = f"{name}: {label}"
+            if data_type:
+                full_query += f", data type: {data_type}"
             if formula:
                 full_query += f", formula: {formula}"
             if categories:
@@ -333,6 +355,7 @@ def custom_data_loader(source_path):
                 "visit": visits,
                 "rel": None,
                 "original_label": label,
+                "data_type": data_type,
             }
             # print(f"Query Dict: {query_dict}")
             # Instantiate the QueryDecomposedModel

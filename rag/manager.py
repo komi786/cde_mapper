@@ -1,3 +1,5 @@
+import json
+import hashlib
 from langchain_huggingface import HuggingFaceEndpoint
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
@@ -410,8 +412,13 @@ class ExampleSelectorManager:
             if context_key not in ExampleSelectorManager._selectors:
                 try:
                     if selector_path is None:
+                        # the saved index is named after the examples' content, so changed
+                        # examples get a new index instead of silently reusing the old one
+                        digest = hashlib.sha1(
+                            json.dumps([e.get("input") for e in examples], sort_keys=True).encode("utf-8")
+                        ).hexdigest()[:10]
                         selector_path = (
-                            f"example_selector/faiss_index_{context_key}_{EXAMPLE_INDEX_SUFFIX}"
+                            f"example_selector/faiss_index_{context_key}_{EXAMPLE_INDEX_SUFFIX}_{digest}"
                         )
                         os.makedirs(
                             os.path.dirname(selector_path), exist_ok=True

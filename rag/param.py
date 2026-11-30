@@ -20,7 +20,7 @@ SELECTED_COLLECTION_NAME = None
 DB_FILE = 'variables.db'
 NEAREST_SAMPLE_NUM = 64
 QUANT_TYPE = 'scalar'
-LLM_ID = 'llama3.1'   #'gpt-4o-mini'
+LLM_ID = 'litellm/qwen3.8-g2'   # default model (LiteLLM proxy, see README); also: 'litellm/gemma4-g1'
 CANDIDATE_GENERATOR_BATCH_SIZE = 64
 CACHE_DIR = 'resources/models'
 LLAMA_CACHE_DIR = 'resources/models/llama'
@@ -33,7 +33,7 @@ MODEL_NAME = 'llama3.1'   #'gpt-4o-mini'
 TOPK = 10
 
 # Target domains for the extraction step (OMOP CDM v5.4 tables). Single source of truth for the
-# extraction prompt, output validation and scripts/clean_mapping_templates.py. A FHIR resource
+# extraction prompt, output validation and extras/scripts/clean_mapping_templates.py. A FHIR resource
 # option may be added later; keep domain names out of hard-coded prompts.
 OMOP_DOMAINS = [
     "person",
@@ -77,6 +77,9 @@ DES_DICT_PATH = None #description data path
 LOG_FILE = f"resources/logs/log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
 DES_LIMIT_LENGTH = 256
 MAPPING_FILE = f"{DATA_DIR}/input/mapping_templates.json"
+# curated few-shot examples for decomposition, by variable kind (lab, event, questionnaire, ...);
+# when the file is missing the examples in MAPPING_FILE are used
+DECOMPOSITION_EXAMPLES = os.getenv("CDE_DECOMPOSITION_EXAMPLES", f"{DATA_DIR}/input/decomposition_examples.json")
 SELECTOR_PATH = "data/output/selector_.pkl"
 # Multi-LLM consensus re-ranking (rag/consensus.py). Empty list = legacy single-LLM
 # averaging in llm_chain.calculate_belief_scores (as used for the published results).

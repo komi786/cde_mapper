@@ -16,10 +16,11 @@ os.environ["TOKENIZERS_PARALLELISM"] = "True"
 
 def get_device():
     torch.cuda.empty_cache()
-    if torch.cuda.is_available() and torch.cuda.device_count() > 2:
+    # "cuda:1" only exists on multi-GPU machines; a single-GPU machine (e.g. the Coder workspace) has cuda:0
+    if torch.cuda.is_available() and torch.cuda.device_count() > 1:
         return torch.device("cuda:1")
     elif torch.cuda.is_available():
-        return torch.device("cuda:1")
+        return torch.device("cuda:0")
     else:
         return torch.device("cpu")
 
@@ -217,7 +218,7 @@ class MedCPT_Embeddings(Embeddings):
                                     Defaults to automatically choosing CUDA if available.
         """
         self.device = torch.device(
-            device if device else "cuda:1" if torch.cuda.is_available() else "cpu"
+            device if device else get_device()
         )
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_id, clean_up_tokenization_spaces=True
@@ -642,7 +643,7 @@ tokenizer = AutoTokenizer.from_pretrained(
     model_name, cache_dir=CACHE_DIR, use_fast=True, max_length=25, truncation=True
 )
 model = AutoModelForMaskedLM.from_pretrained(model_name, cache_dir=CACHE_DIR)
-device = torch.device("cuda:1" if torch.cuda.is_available() else "cpu")
+device = get_device()
 model.to(device)
 
 

@@ -1336,6 +1336,14 @@ def join_or_single(items, seperator="|") -> str:
     )
 
 
+def _join_visits(matches, field):
+    """One value per visit concept (duplicates removed), "|"-joined; a single visit stays as it is."""
+    values = list(dict.fromkeys(getattr(m, field) for m in (matches or []) if getattr(m, field, None) is not None))
+    if not values:
+        return None
+    return values[0] if len(values) == 1 else "|".join(str(v) for v in values)
+
+
 def create_processed_result(result_object: ProcessedResultsModel = None) -> dict:
     """
     Processes the input query and maps it to standardized concepts, returning the processed result.
@@ -1438,9 +1446,10 @@ def create_processed_result(result_object: ProcessedResultsModel = None) -> dict
             "Unit Concept Code": result_object.unit_matches[0].code if result_object.unit_matches and len(result_object.unit_matches) >= 1 else None,
             "Unit OMOP ID": result_object.unit_matches[0].omop_id if result_object.unit_matches and len(result_object.unit_matches) >= 1 else None,
             "Domain": result_object.domain,
-            "Visit Concept Name": result_object.visit_matches[0].label if result_object.visit_matches and len(result_object.visit_matches) >= 1 else None,
-            "Visit Concept Code": result_object.visit_matches[0].code if result_object.visit_matches and len(result_object.visit_matches) >= 1 else None,
-            "Visit OMOP ID": result_object.visit_matches[0].omop_id if result_object.visit_matches and len(result_object.visit_matches) >= 1 else None,
+            # several visits ("baseline time|follow-up"): all of them, joined like categories
+            "Visit Concept Name": _join_visits(result_object.visit_matches, "label"),
+            "Visit Concept Code": _join_visits(result_object.visit_matches, "code"),
+            "Visit OMOP ID": _join_visits(result_object.visit_matches, "omop_id"),
             "Primary to Secondary Context Relationship": result_object.primary_to_secondary_rel
         }
         # logger.info(f"Processed Result={results}")

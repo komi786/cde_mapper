@@ -282,7 +282,26 @@ def initiate_api_retriever_all_concepts():
     return compression_retriever
 
 
+# Decomposition gives OMOP table names; the filters below are keyed by short names. Without
+# this translation every table except measurement/observation fell through to the generic
+# filter (e.g. drug_exposure could not see plain RxNorm concepts).
+FILTER_DOMAIN = {
+    "drug_exposure": "drug",
+    "condition_occurrence": "condition",
+    "procedure_occurrence": "procedure",
+    "visit_occurrence": "visit",
+    "visit_detail": "visit",
+    "person": "demographics",
+}
+
+
+def filter_domain(domain):
+    d = str(domain or "all").strip().lower()
+    return FILTER_DOMAIN.get(d, d)
+
+
 def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=10):
+    domain = filter_domain(domain)
     api_retriever = api_retriever_wrapper.base_retriever
     if domain == "unit":
         api_retriever.filters = AthenaFilters(
@@ -296,8 +315,7 @@ def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=1
         )
     elif domain == "measurement":
         api_retriever.filters = AthenaFilters(
-            domain=["Measurement", "Meas Value", "Observation", "Spec Anatomic Site"],
-            vocabulary=["LOINC", "SNOMED"],
+            vocabulary=["LOINC", "SNOMED", "OMOP Extension"],
             standard_concept=["Standard"],
         )
     elif domain == "drug":
@@ -308,7 +326,6 @@ def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=1
         )
     elif domain == "observation":
         api_retriever.filters = AthenaFilters(
-            domain=["Observation", "Meas Value"],
             vocabulary=["SNOMED", "LOINC", "OMOP Extension"],
         )
     elif domain == "visit":
@@ -338,6 +355,7 @@ def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=1
 
 
 def update_qdrant_search_filter(retriever, domain="all", topk=10):
+    domain = filter_domain(domain)
     if domain == "unit":
         retriever.search_kwargs["filter"] = rest.Filter(
             must=[
@@ -377,21 +395,13 @@ def update_qdrant_search_filter(retriever, domain="all", topk=10):
             ]
         )
     elif domain == "measurement":
+        # no concept-domain restriction: a measured variable's concept can sit in another
+        # domain; OMOP Extension holds e.g. the MOS SF-36 item concepts
         retriever.search_kwargs["filter"] = rest.Filter(
             must=[
                 rest.FieldCondition(
-                    key="metadata.vocab", match=rest.MatchAny(any=["loinc", "snomed"])
-                ),
-                rest.FieldCondition(
-                    key="metadata.domain",
-                    match=rest.MatchAny(
-                        any=[
-                            "measurement",
-                            "meas value",
-                            "observation",
-                            "spec anatomic site",
-                        ]
-                    ),
+                    key="metadata.vocab",
+                    match=rest.MatchAny(any=["loinc", "snomed", "omop extension"]),
                 ),
                 rest.FieldCondition(
                     key="metadata.is_standard", match=rest.MatchAny(any=["S"])
@@ -420,15 +430,13 @@ def update_qdrant_search_filter(retriever, domain="all", topk=10):
         or domain == "history of events"
         or domain == "life style"
     ):
+        # no concept-domain restriction: observation variables often use concepts from the
+        # measurement or condition domain (e.g. questionnaire items, symptoms)
         retriever.search_kwargs["filter"] = rest.Filter(
             must=[
                 rest.FieldCondition(
                     key="metadata.vocab",
                     match=rest.MatchAny(any=["snomed", "loinc", "omop extension"]),
-                ),
-                rest.FieldCondition(
-                    key="metadata.domain",
-                    match=rest.MatchAny(any=["observation", "meas value"]),
                 ),
                 rest.FieldCondition(
                     key="metadata.is_standard", match=rest.MatchAny(any=["S"])
