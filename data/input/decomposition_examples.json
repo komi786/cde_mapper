@@ -1,0 +1,1005 @@
+{
+ "description": "Few-shot examples for decomposing a data dictionary variable into its components. Each example pairs a variable as presented to the model (label, categorical values, unit, visit) with the structured output: domain (OMOP domain of the variable), base_entity (the clinical concept the variable records), additional_entities (context such as history, adverse event, date, dose, laterality, method or time window), categories (category labels as listed), unit and visit. The base_entity states what the variable describes and is used as the query for standard vocabularies. Laboratory results with a unit are written as '<analyte> [<property>] in <specimen>', with the property determined by the unit (mass, molar, enzymatic activity or count) and the specimen taken from the label (serum or plasma when not stated; blood for cell counts); laboratory results without a unit use the analyte name. Events and outcomes use the event as base_entity; questionnaire items use the item text, prefixed with the instrument when known. Each example has a kind (lab, vital, imaging, condition, drug, procedure, event, questionnaire, lifestyle, admin) used to keep the set balanced across variable types.",
+ "examples": [
+  {
+   "kind": "lab",
+   "input": "glucose, data type: numeric, unit: mg/dl, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"glucose [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "glucose, data type: numeric, unit: mmol/l, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"glucose [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "fasting plasma glucose (mmol/l), data type: numeric, unit: mmol/l, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"fasting glucose [moles/volume] in plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "glucose, data type: numeric, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"glucose\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "urea, data type: numeric, unit: mg/dl, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"urea [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "urea, data type: numeric, unit: mmol/l, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"urea [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "potassium, data type: numeric, unit: mmol/l, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"potassium [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "magnesium in serum, data type: numeric, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"magnesium\", \"additional_entities\": [\"serum\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "calcium, data type: numeric, unit: mg/dl, visit: visit 2/6 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"calcium [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "triglycerides (mg/dl) at 1 year follow up, data type: numeric, unit: mg/dl, visit: visit4/12months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"triglyceride [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"follow-up 12 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "triglycerides, data type: numeric, unit: mmol/l, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"triglyceride [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "ldl-cholesterol, data type: numeric, unit: mmol/l, visit: end of study visit",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"cholesterol in ldl [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "hdl cholesterol, data type: numeric, unit: mg/dl, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"cholesterol in hdl [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "ldl cholesterol unit, data type: categorical, categorical values: mg/dl|mmol/l, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"cholesterol in ldl\", \"additional_entities\": [\"unit of measure\"], \"categories\": [\"mg/dl\", \"mmol/l\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "total bilirubin, data type: numeric, unit: µmol/l, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"bilirubin.total [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"µmol/l\", \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "albumin, data type: numeric, unit: g/l, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"albumin [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"g/l\", \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "albumin in urine, data type: numeric, unit: mg/l, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"albumin [mass/volume] in urine\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/l\", \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "urine albumin-to-creatinine ratio, data type: numeric, unit: mg/mmol, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"albumin/creatinine [ratio] in urine\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/mmol\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "24-hour urine sodium excretion, data type: numeric, unit: mmol/24h, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"sodium [moles/time] in 24 hour urine\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/24h\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "hemoglobin, data type: numeric, unit: g/dl, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"hemoglobin [mass/volume] in blood\", \"additional_entities\": null, \"categories\": null, \"unit\": \"g/dl\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "hemoglobin, data type: numeric, unit: mmol/l, visit: visit 2/6 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"hemoglobin [moles/volume] in blood\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "leukocytes, data type: numeric, unit: 10^9/l, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"leukocytes [#/volume] in blood\", \"additional_entities\": null, \"categories\": null, \"unit\": \"10^9/l\", \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "lymphocytes absolute, data type: numeric, unit: g/l, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"lymphocytes [#/volume] in blood\", \"additional_entities\": null, \"categories\": null, \"unit\": \"g/l\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "platelets, data type: numeric, visit: end of study visit",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"platelets\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "alat (alanine aminotransferase), data type: numeric, unit: u/l, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"alanine aminotransferase [enzymatic activity/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"u/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "gamma-gt, data type: numeric, unit: u/l, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"gamma glutamyl transferase [enzymatic activity/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"u/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "hba1c, data type: numeric, unit: %, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"hemoglobin a1c/hemoglobin.total in blood\", \"additional_entities\": null, \"categories\": null, \"unit\": \"%\", \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "hba1c, data type: numeric, unit: mmol/mol, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"hemoglobin a1c/hemoglobin.total [moles/moles] in blood\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/mol\", \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "hs-crp, data type: numeric, unit: mg/l, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"c reactive protein [mass/volume] in serum or plasma by high sensitivity method\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/l\", \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "ferritin, data type: numeric, unit: µg/l, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"ferritin [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"µg/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "free t4, data type: numeric, unit: pmol/l, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"thyroxine (t4) free [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"pmol/l\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "copeptin, data type: numeric, unit: pmol/l, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"copeptin [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"pmol/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "gdf-15, data type: numeric, unit: pg/ml, visit: visit 2/6 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"growth differentiation factor 15 [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"pg/ml\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "alat upper limit of normal, data type: numeric, unit: u/l, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"alanine aminotransferase [enzymatic activity/volume] in serum or plasma\", \"additional_entities\": [\"upper limit of reference range\"], \"categories\": null, \"unit\": \"u/l\", \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "estimated gfr (ckd-epi), data type: numeric, unit: ml/min/1.73m2, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"glomerular filtration rate/1.73 sq m.predicted by ckd-epi\", \"additional_entities\": null, \"categories\": null, \"unit\": \"ml/min/1.73m2\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "sample hemolytic on visual inspection, data type: categorical, categorical values: no|yes, visit: end of study visit",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"hemolysis of specimen\", \"additional_entities\": [\"visual inspection\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "systolic blood pressure, data type: numeric, unit: mmhg, visit: baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"systolic blood pressure\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmhg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "office systolic blood pressure, sitting, second measurement, data type: numeric, unit: mmhg, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"systolic blood pressure\", \"additional_entities\": [\"sitting position\", \"second measurement\", \"office\"], \"categories\": null, \"unit\": \"mmhg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "24h ambulatory systolic blood pressure, data type: numeric, unit: mmhg, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"24 hour systolic blood pressure\", \"additional_entities\": [\"ambulatory\"], \"categories\": null, \"unit\": \"mmhg\", \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "heart rate at rest, data type: numeric, unit: bpm, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"resting heart rate\", \"additional_entities\": null, \"categories\": null, \"unit\": \"bpm\", \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "body weight (kg) at study start, data type: numeric, unit: kg, visit: baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"body weight\", \"additional_entities\": null, \"categories\": null, \"unit\": \"kg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "bmi, data type: numeric, unit: kg/m2, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"body mass index\", \"additional_entities\": null, \"categories\": null, \"unit\": \"kg/m2\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "waist circumference, data type: numeric, unit: cm, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"waist circumference\", \"additional_entities\": null, \"categories\": null, \"unit\": \"cm\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "6-minute walk distance, data type: numeric, unit: m, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"six minute walk distance\", \"additional_entities\": null, \"categories\": null, \"unit\": \"m\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "hand grip strength dominant hand, data type: numeric, unit: kg, visit: visit 2/6 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"hand grip strength\", \"additional_entities\": [\"dominant hand\"], \"categories\": null, \"unit\": \"kg\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "ankle-brachial index left, data type: numeric, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"ankle brachial index\", \"additional_entities\": [\"left\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "echo - ejection fraction, data type: numeric, unit: %, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"left ventricular ejection fraction\", \"additional_entities\": [\"echocardiography\"], \"categories\": null, \"unit\": \"%\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "lv mass index (g/m2), data type: numeric, visit: end of study visit",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"left ventricular mass index\", \"additional_entities\": null, \"categories\": null, \"unit\": \"g/m2\", \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "e/e' ratio lateral from echocardiogram, data type: numeric, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"mitral e/e' ratio\", \"additional_entities\": [\"lateral\", \"echocardiography\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "atrial fibrillation on ecg, data type: categorical, categorical values: no|yes, visit: visit1/baseline",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"atrial fibrillation\", \"additional_entities\": [\"electrocardiogram\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "white matter hyperintensity volume, data type: numeric, unit: ml, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"white matter hyperintensity volume\", \"additional_entities\": [\"magnetic resonance imaging of brain\"], \"categories\": null, \"unit\": \"ml\", \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "number of lacunar infarcts on mri, data type: numeric, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"number of lacunar infarcts\", \"additional_entities\": [\"magnetic resonance imaging of brain\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "retinal nerve fiber layer thickness right eye, data type: numeric, unit: µm, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"retinal nerve fiber layer thickness\", \"additional_entities\": [\"right eye\", \"optical coherence tomography\"], \"categories\": null, \"unit\": \"µm\", \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "bone mineral density lumbar spine (dxa), data type: numeric, unit: g/cm2, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"bone mineral density of lumbar spine\", \"additional_entities\": [\"dual energy x-ray absorptiometry\"], \"categories\": null, \"unit\": \"g/cm2\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "carotid intima-media thickness, data type: numeric, unit: mm, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"carotid intima-media thickness\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mm\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "percentage of time in range 3.9-10 mmol/l (cgm), data type: numeric, unit: %, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"time in glucose target range\", \"additional_entities\": [\"continuous glucose monitoring\", \"3.9-10 mmol/l\"], \"categories\": null, \"unit\": \"%\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "mean sensor glucose, data type: numeric, unit: mmol/l, visit: visit 2/6 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"mean glucose\", \"additional_entities\": [\"continuous glucose monitoring\"], \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "steps per day (accelerometer), data type: numeric, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"number of steps per day\", \"additional_entities\": [\"accelerometer\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "sedentary time on weekdays, data type: numeric, unit: min/day, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"sedentary time\", \"additional_entities\": [\"weekday\"], \"categories\": null, \"unit\": \"min/day\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "history of atrial fibrillation, data type: categorical, categorical values: no|yes, visit: end of study visit",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"atrial fibrillation\", \"additional_entities\": [\"history of\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "copd, data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"chronic obstructive lung disease\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "diabetes mellitus type 2, data type: categorical, categorical values: no|yes|unknown, visit: visit1/baseline",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"type 2 diabetes mellitus\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\", \"unknown\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "family history of premature coronary heart disease y/n, data type: categorical, categorical values: yes|no, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"family history of premature coronary heart disease\", \"additional_entities\": null, \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "chest pain on exertion, data type: categorical, categorical values: no|yes, visit: visit 3/1 year",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"chest pain on exertion\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "dyspnea when lying flat, data type: categorical, categorical values: no|yes, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"orthopnea\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "peripheral edema, data type: categorical, categorical values: none|mild|moderate|severe, visit: month 0/ baseline",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"peripheral edema\", \"additional_entities\": null, \"categories\": [\"none\", \"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "ckd stage, data type: categorical, categorical values: stage 1|stage 2|stage 3a|stage 3b|stage 4|stage 5, visit: visit4/3months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"chronic kidney disease\", \"additional_entities\": [\"disease stage\"], \"categories\": [\"chronic kidney disease stage 1\", \"chronic kidney disease stage 2\", \"chronic kidney disease stage 3a\", \"chronic kidney disease stage 3b\", \"chronic kidney disease stage 4\", \"chronic kidney disease stage 5\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "history of severe hypoglycaemia in the last year, data type: categorical, categorical values: no|yes, visit: baseline time",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"severe hypoglycemia\", \"additional_entities\": [\"history of\", \"in the last year\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "gout attack in the past 12 months, data type: categorical, categorical values: no|yes, visit: visit 2/6 months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"gout attack\", \"additional_entities\": [\"in the past 12 months\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "sglt2 inhibitors, data type: categorical, categorical values: no|yes, visit: follow-up 18 months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"sodium-glucose co-transporter 2 (sglt2) inhibitors\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "ppi, data type: categorical, categorical values: no|yes, visit: visit 6/42 months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"proton pump inhibitors\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "doac (rivaroxaban, apixaban, edoxaban), data type: categorical, categorical values: no|yes, visit: end of study visit",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"direct factor xa inhibitors\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "arb (angiotensin receptor blocker), data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"angiotensin ii receptor blockers\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "platelet aggregation inhibitors other than aspirin, data type: categorical, categorical values: no|yes, visit: visit1/baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"platelet aggregation inhibitors excl. heparin\", \"additional_entities\": [\"other than acetylsalicylic acid\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "metformin use, data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"metformin\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "dose metoprolol (mg) at baseline, data type: numeric, unit: mg",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"metoprolol\", \"additional_entities\": [\"dose\"], \"categories\": null, \"unit\": \"mg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "inhaled corticosteroid active substance, data type: categorical, categorical values: budesonide|fluticasone|beclometasone, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"inhaled corticosteroids\", \"additional_entities\": [\"active substance\"], \"categories\": [\"budesonide\", \"fluticasone\", \"beclometasone\"], \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "1. anticoagulant dose in the morning, data type: numeric, unit: mg, visit: month 0/ baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"anticoagulants\", \"additional_entities\": [\"dose\", \"morning\"], \"categories\": null, \"unit\": \"mg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "amiodarone total daily dose, data type: numeric, unit: mg, visit: visit4/3months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"amiodarone\", \"additional_entities\": [\"daily dose\"], \"categories\": null, \"unit\": \"mg\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "insulin pump therapy, data type: categorical, categorical values: no|yes, visit: baseline time",
+   "output": "{\"domain\": \"device_exposure\", \"base_entity\": \"insulin pump\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "tylenol as needed, data type: text, visit: visit 2/6 months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"paracetamol\", \"additional_entities\": [\"as needed\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "antibiotic use in the last 3 months, data type: categorical, categorical values: no|yes, visit: follow-up 18 months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"antibacterials for systemic use\", \"additional_entities\": [\"last 3 months\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "levothyroxine daily dose, data type: numeric, unit: ug, visit: visit 6/42 months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"levothyroxine\", \"additional_entities\": [\"daily dose\"], \"categories\": null, \"unit\": \"ug\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "nsaid use (e.g. ibuprofen, diclofenac), data type: categorical, categorical values: no|yes, visit: end of study visit",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"non-steroidal anti-inflammatory drugs\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "oral contraceptive pill, data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"oral contraceptives\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "long-acting insulin, data type: categorical, categorical values: no|yes, visit: visit1/baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"long-acting insulin\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "covid-19 vaccination received, data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"covid-19 vaccine\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "vitamin d supplement, data type: categorical, categorical values: no|yes, visit: visit 3/1 year",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"vitamin d\", \"additional_entities\": [\"supplement\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "amlodipine/valsartan fixed combination, data type: text, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"amlodipine and valsartan\", \"additional_entities\": [\"fixed combination\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "xarelto dose, data type: numeric, unit: mg, visit: month 0/ baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"rivaroxaban\", \"additional_entities\": [\"dose\"], \"categories\": null, \"unit\": \"mg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "prior pci, data type: categorical, categorical values: no|yes, visit: visit4/3months",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"percutaneous coronary intervention\", \"additional_entities\": [\"history of\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "cabg, data type: categorical, categorical values: no|yes, visit: baseline time",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"coronary artery bypass graft\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "date of cabg, data type: date, unit: yyyy/mm/dd, visit: visit 2/6 months",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"coronary artery bypass graft\", \"additional_entities\": [\"date of procedure\"], \"categories\": null, \"unit\": \"yyyy/mm/dd\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "implanted cardioverter-defibrillator, data type: categorical, categorical values: no|yes, visit: follow-up 18 months",
+   "output": "{\"domain\": \"device_exposure\", \"base_entity\": \"implantable cardioverter defibrillator\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "catheter ablation for atrial fibrillation, data type: categorical, categorical values: no|yes, visit: visit 6/42 months",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"catheter ablation\", \"additional_entities\": [\"atrial fibrillation\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "procedure",
+   "input": "dialysis, data type: categorical, categorical values: no|hemodialysis|peritoneal dialysis, visit: end of study visit",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"dialysis\", \"additional_entities\": null, \"categories\": [\"no\", \"hemodialysis\", \"peritoneal dialysis\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "event",
+   "input": "total duration supraventricular tachycardia adverse events, data type: numeric, unit: days",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"supraventricular tachycardia\", \"additional_entities\": [\"adverse event\", \"duration\", \"total\"], \"categories\": null, \"unit\": \"days\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "number of days to first stroke adverse event, data type: numeric, unit: days",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"stroke\", \"additional_entities\": [\"adverse event\", \"time to event\", \"first\"], \"categories\": null, \"unit\": \"days\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "worsening heart failure date, data type: date, unit: dd-mm-yyyy",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"worsening heart failure\", \"additional_entities\": [\"date of event\"], \"categories\": null, \"unit\": \"dd-mm-yyyy\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "hospitalization due to heart failure since last visit, data type: categorical, categorical values: no|yes",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"heart failure\", \"since last visit\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "number of hospitalizations for heart failure in the last 12 months, data type: numeric",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"heart failure\", \"number of\", \"in the last 12 months\"], \"categories\": null, \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "all-cause death, data type: categorical, categorical values: alive|dead",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"death\", \"additional_entities\": [\"all causes\"], \"categories\": [\"alive\", \"dead\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "cardiovascular death, data type: categorical, categorical values: no|yes",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"cardiovascular death\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "cause of death: cancer, data type: categorical, categorical values: no|yes",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"cause of death\", \"additional_entities\": [\"malignant neoplastic disease\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "date of death, data type: date, unit: yyyy/mm/dd",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"date of death\", \"additional_entities\": null, \"categories\": null, \"unit\": \"yyyy/mm/dd\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "time to first cardiovascular hospitalization, data type: numeric, unit: days",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"cardiovascular\", \"time to event\", \"first\"], \"categories\": null, \"unit\": \"days\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "maximum severity of hypotension adverse events, data type: categorical, categorical values: mild|moderate|severe",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"hypotension\", \"additional_entities\": [\"adverse event\", \"severity\", \"maximum\"], \"categories\": [\"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "adjudicated stroke (endpoint committee), data type: categorical, categorical values: no|yes",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"stroke\", \"additional_entities\": [\"adjudicated\", \"study endpoint\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "serious adverse event, data type: categorical, categorical values: no|yes",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"serious adverse event\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "primary endpoint reached, data type: categorical, categorical values: no|yes",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"study endpoint\", \"additional_entities\": [\"primary\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "bathing or dressing yourself: does your health now limit you in these activities?, data type: categorical, categorical values: yes, limited a lot|yes, limited a little|no, not limited at all, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"sf-36: bathing or dressing yourself: does your health now limit you in these activities\", \"additional_entities\": null, \"categories\": [\"yes, limited a lot\", \"yes, limited a little\", \"no, not limited at all\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "did you have a lot of energy in the past 4 weeks?, data type: categorical, categorical values: all of the time|most of the time|a good bit of the time|some of the time|a little of the time|none of the time, visit: visit 3/1 year",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"sf-36: did you have a lot of energy\", \"additional_entities\": [\"past 4 weeks\"], \"categories\": [\"all of the time\", \"most of the time\", \"a good bit of the time\", \"some of the time\", \"a little of the time\", \"none of the time\"], \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "in general, would you say your health is, data type: categorical, categorical values: excellent|very good|good|fair|poor, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"sf-36: in general, would you say your health is\", \"additional_entities\": null, \"categories\": [\"excellent\", \"very good\", \"good\", \"fair\", \"poor\"], \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "poor appetite or overeating: how often have you been bothered by this over the last 2 weeks?, data type: categorical, categorical values: not at all|several days|more than half the days|nearly every day, visit: month 0/ baseline",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"phq-9: poor appetite or overeating\", \"additional_entities\": [\"last 2 weeks\"], \"categories\": [\"not at all\", \"several days\", \"more than half the days\", \"nearly every day\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "eq-5d mobility, data type: categorical, categorical values: no problems|some problems|confined to bed, visit: visit4/3months",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"eq-5d: mobility\", \"additional_entities\": null, \"categories\": [\"no problems\", \"some problems\", \"confined to bed\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "kccq: over the past 2 weeks, how many times did you have swelling in your feet, ankles or legs when you woke up in the morning?, data type: numeric, visit: baseline time",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"kccq: how many times did you have swelling in your feet, ankles or legs when you woke up in the morning\", \"additional_entities\": [\"past 2 weeks\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "how many cigarettes do you smoke per day on average?, data type: numeric, visit: visit 2/6 months",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"number of cigarettes smoked per day\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "kccq clinical summary score, data type: numeric, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"kccq clinical summary score\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "sf-36 physical component summary, z-score compared to the general population, data type: numeric, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"sf-36 physical component summary score\", \"additional_entities\": [\"z-score\", \"general population\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "phq-9 total score, data type: numeric, visit: end of study visit",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"phq-9 total score\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "rose questionnaire: do you ever get pain or discomfort in your chest?, data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"rose angina questionnaire: do you ever have any pain or discomfort in your chest\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "montreal cognitive assessment total score, data type: numeric, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"montreal cognitive assessment total score\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "smoking status, data type: categorical, categorical values: never|former|current, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"tobacco smoking status\", \"additional_entities\": null, \"categories\": [\"never\", \"former\", \"current\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "pack years, data type: numeric, unit: years, visit: visit 3/1 year",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"pack years\", \"additional_entities\": null, \"categories\": null, \"unit\": \"years\", \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "alcohol consumption, glasses per week, data type: numeric, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"alcohol consumption\", \"additional_entities\": [\"glasses per week\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "beer (if alcohol yes), data type: categorical, categorical values: never|sometimes|1-2 glasses a day|3 or more glasses a day, visit: month 0/ baseline",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"beer intake\", \"additional_entities\": [\"alcohol\"], \"categories\": [\"never\", \"sometimes\", \"1-2 glasses a day\", \"3 or more glasses a day\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "total energy intake, data type: numeric, unit: kcal/day, visit: visit4/3months",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"total energy intake\", \"additional_entities\": null, \"categories\": null, \"unit\": \"kcal/day\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "saturated fat intake, data type: numeric, unit: g/day, visit: baseline time",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"saturated fat intake\", \"additional_entities\": null, \"categories\": null, \"unit\": \"g/day\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "moderate to vigorous physical activity, data type: numeric, unit: min/week, visit: visit 2/6 months",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"moderate to vigorous physical activity\", \"additional_entities\": null, \"categories\": null, \"unit\": \"min/week\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "sex, data type: categorical, categorical values: male|female, visit: follow-up 18 months",
+   "output": "{\"domain\": \"person\", \"base_entity\": \"sex\", \"additional_entities\": null, \"categories\": [\"male\", \"female\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "age at baseline, data type: numeric, unit: years, visit: visit 6/42 months",
+   "output": "{\"domain\": \"person\", \"base_entity\": \"age at baseline\", \"additional_entities\": null, \"categories\": null, \"unit\": \"years\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "date of birth, data type: date, unit: dd-mm-yyyy, visit: end of study visit",
+   "output": "{\"domain\": \"person\", \"base_entity\": \"date of birth\", \"additional_entities\": null, \"categories\": null, \"unit\": \"dd-mm-yyyy\", \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "highest level of education, data type: categorical, categorical values: low|middle|high, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"highest level of education\", \"additional_entities\": null, \"categories\": [\"low\", \"middle\", \"high\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "ethnicity, data type: categorical, categorical values: white|black|asian|other, visit: visit1/baseline",
+   "output": "{\"domain\": \"person\", \"base_entity\": \"ethnicity\", \"additional_entities\": null, \"categories\": [\"white\", \"black\", \"asian\", \"other\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "date of visit, data type: date, unit: yyyy/mm/dd, visit: visit2/6 months",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"date of visit\", \"additional_entities\": null, \"categories\": null, \"unit\": \"yyyy/mm/dd\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "date of last follow-up, data type: date, visit: visit 3/1 year",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"date of last follow-up\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "date of informed consent, data type: date, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"date of informed consent\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "study centre, data type: categorical, categorical values: centre 1|centre 2|centre 3, visit: month 0/ baseline",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"study centre\", \"additional_entities\": null, \"categories\": [\"centre 1\", \"centre 2\", \"centre 3\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "plasma alanine [um] (measured by lc-ms in 2018), data type: numeric, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"alanine [moles/volume] in serum or plasma\", \"additional_entities\": [\"liquid chromatography-mass spectrometry\"], \"categories\": null, \"unit\": \"um\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "taurine in spot urine [um] / urine creatinine [mm] (measured by gc-ms), data type: numeric, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"taurine/creatinine [molar ratio] in urine\", \"additional_entities\": [\"spot urine\", \"gas chromatography-mass spectrometry\"], \"categories\": null, \"unit\": \"um/mm\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "citrate in 24h urine collection (µmol/mmol creat), data type: numeric, unit: µmol/mmol creatinine, visit: visit 2/6 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"citrate/creatinine [molar ratio] in 24 hour urine\", \"additional_entities\": null, \"categories\": null, \"unit\": \"µmol/mmol\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "alanine in spot urine below detection limit, data type: categorical, categorical values: no|yes, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"alanine in urine\", \"additional_entities\": [\"below detection limit\", \"spot urine\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "24h oxalate excretion from first or second collection (mmol/24h), extrapolated to 24h, data type: numeric, visit: visit 6/42 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"oxalate [moles/time] in 24 hour urine\", \"additional_entities\": [\"extrapolated to 24 hours\"], \"categories\": null, \"unit\": \"mmol/24h\", \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "ketones (dipstick test) in spot urine, data type: categorical, categorical values: negative|trace|1+|2+|3+, visit: end of study visit",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"ketones [presence] in urine by test strip\", \"additional_entities\": [\"spot urine\"], \"categories\": [\"negative\", \"trace\", \"ketones 1+\", \"ketones 2+\", \"ketones 3+\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "cgm - percentage of time (%) - above 13.9 mmol/l, data type: numeric, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"time above glucose range\", \"additional_entities\": [\"continuous glucose monitoring\", \"above 13.9 mmol/l\"], \"categories\": null, \"unit\": \"%\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "cgm - mean glucose (mmol/l) - night-time, data type: numeric, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"mean glucose\", \"additional_entities\": [\"continuous glucose monitoring\", \"night-time\"], \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "mean arterial pressure during daytime (09.00-21.00h), data type: numeric, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"mean arterial pressure\", \"additional_entities\": [\"mean\", \"during daytime\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "coefficient of variation of pulse pressure over 24h, data type: numeric, visit: visit 3/1 year",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"pulse pressure\", \"additional_entities\": [\"coefficient of variation\", \"24 hours\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "hard exudates od (right eye), data type: categorical, categorical values: no hard exudates|hard exudates, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"retinal hard exudates\", \"additional_entities\": [\"right eye\"], \"categories\": [\"no hard exudates\", \"hard exudates\"], \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "axial length left eye, data type: numeric, unit: mm, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"axial length of eye\", \"additional_entities\": [\"left eye\"], \"categories\": null, \"unit\": \"mm\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "pancreatic fat fraction on mri, data type: numeric, unit: %, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"pancreatic fat fraction\", \"additional_entities\": [\"magnetic resonance imaging\"], \"categories\": null, \"unit\": \"%\", \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "ever diagnosed: psoriasis, data type: categorical, categorical values: not selected|selected, visit: baseline time",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"psoriasis\", \"additional_entities\": [\"history of\"], \"categories\": [\"not selected\", \"selected\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "have you ever had a sudden loss of vision in one eye (lasting <24h)?, data type: categorical, categorical values: yes|no, visit: visit 2/6 months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"transient monocular blindness\", \"additional_entities\": [\"history of\", \"lasting less than 24 hours\"], \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "which symptoms related to covid-19 did you have? - loss of taste, data type: categorical, categorical values: no|yes, visit: follow-up 18 months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"loss of taste\", \"additional_entities\": [\"covid-19\", \"symptom\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "xanthelasma, data type: categorical, categorical values: yes|no, visit: visit 6/42 months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"xanthelasma\", \"additional_entities\": null, \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "questionnaire",
+   "input": "do you experience pain in the left knee when climbing stairs?, data type: categorical, categorical values: never|rarely|sometimes|often|always, visit: end of study visit",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"knee pain on climbing stairs\", \"additional_entities\": [\"left\"], \"categories\": [\"never\", \"rarely\", \"sometimes\", \"often\", \"always\"], \"unit\": null, \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "did you work irregular hours in the past 12 months?, data type: categorical, categorical values: yes|no, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"irregular working hours\", \"additional_entities\": [\"in the past 12 months\"], \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "how many siblings do you have?, data type: text, visit: visit1/baseline",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"number of siblings\", \"additional_entities\": null, \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "use of analgesic medication, data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"analgesics\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "use of other antidepressant medication, data type: categorical, categorical values: no|yes, visit: visit 3/1 year",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"antidepressants\", \"additional_entities\": [\"other\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "cd19+ cd27 fitc-a mean (flow cytometry), data type: numeric, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"cd27 on cd19+ b cells\", \"additional_entities\": [\"mean fluorescence intensity\", \"flow cytometry\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "ccs angina class, data type: categorical, categorical values: i|ii|iii|iv, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"canadian cardiovascular society angina grade\", \"additional_entities\": null, \"categories\": [\"canadian cardiovascular society angina grade i\", \"canadian cardiovascular society angina grade ii\", \"canadian cardiovascular society angina grade iii\", \"canadian cardiovascular society angina grade iv\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "killip class at admission, data type: categorical, categorical values: 1|2|3|4, visit: visit4/3months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"killip class\", \"additional_entities\": [\"at admission\"], \"categories\": [\"killip class i\", \"killip class ii\", \"killip class iii\", \"killip class iv\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "protein in urine (dipstick), data type: categorical, categorical values: -|+|++|+++, visit: baseline time",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"protein [presence] in urine by test strip\", \"additional_entities\": null, \"categories\": [\"negative\", \"protein 1+\", \"protein 2+\", \"protein 3+\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "methotrexate dose at 6 months (mg/week), data type: numeric, unit: mg/week",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"methotrexate\", \"additional_entities\": [\"dose\"], \"categories\": null, \"unit\": \"mg/week\", \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "anti-tpo antibodies, data type: numeric, unit: iu/ml, visit: follow-up 18 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"thyroperoxidase ab [units/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"iu/ml\", \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "opmerkingen onderzoeker (free text), data type: text, visit: visit 6/42 months",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"comment\", \"additional_entities\": [\"free text\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 42 months\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "ureum, data type: numeric, unit: mmol/l, visit: end of study visit",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"urea [moles/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mmol/l\", \"visit\": \"end of study\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "F1 Reinfarction, data type: categorical, categorical values: 0=No| 1=Yes, visit: Visit 2/6 Months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"recurrent myocardial infarction\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "which ACE-inhibitor at baseline, data type: categorical, categorical values: 0=none | 1=Quinapril |2=Spirapril | 3=Benazapril | 4=Perindopril | 5=Fosinopril | 6=Trandolapril |7=Cilazapril | 8=Captopril | 9=Enalapril | 10=Ramipril |11=Lisinopril | 12=other, visit: month 0/ baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"ace inhibitors\", \"additional_entities\": [\"active substance\"], \"categories\": [\"none\", \"quinapril\", \"spirapril\", \"benazepril\", \"perindopril\", \"fosinopril\", \"trandolapril\", \"cilazapril\", \"captopril\", \"enalapril\", \"ramipril\", \"lisinopril\", \"other\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "Beta blocker: Percentage of target dose, data type: numeric, unit: (percent), visit: baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"beta blocking agents\", \"additional_entities\": [\"percentage of target dose\"], \"categories\": null, \"unit\": \"percent\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "ACE inhibitor adjustment at Visit1, data type: categorical, categorical values: 0 = no adjustment| 1= 1 times uptitration| 2= increase more than once| 3= reduction| 4= stop| 5= no adjustment due to side-effect| 6= other, visit: month 1",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"ace inhibitors\", \"additional_entities\": [\"dose adjustment\"], \"categories\": [\"no adjustment\", \"1 times uptitration\", \"increase more than once\", \"reduction\", \"stop\", \"no adjustment due to side-effect\", \"other\"], \"unit\": null, \"visit\": \"follow-up 1 month\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "1. thiazide dose at night, data type: numeric, unit: (mg), visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"thiazides\", \"additional_entities\": [\"dose\", \"night\"], \"categories\": null, \"unit\": \"mg\", \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "diuretics, data type: categorical, categorical values: Furosemide=Furosemide|Bumetanide=Bumetanide|nvt=Not applicable|HCTZ=Hydrochlorothiazide|Gestopt ivm bijwerkingen=Discontinued due to side effects|Triamtereen=Triamterene|Contraindicatie=Contraindicated, visit: month 0/ baseline",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"diuretics\", \"additional_entities\": [\"active substance\"], \"categories\": [\"furosemide\", \"bumetanide\", \"not applicable\", \"hydrochlorothiazide\", \"discontinued due to side effects\", \"triamterene\", \"contraindicated\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "drug",
+   "input": "Vasodilators (if Infusion therapy=Yes), data type: categorical, categorical values: F=No|T=Yes, visit: visit4/3months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"vasodilators\", \"additional_entities\": [\"infusion therapy\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "angina pectoris (if coronary heart disease applicable), data type: categorical, categorical values: 1=yes | 0=no, visit: baseline time",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"angina pectoris\", \"additional_entities\": [\"coronary heart disease\"], \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "History of myocardial infarction, data type: categorical, categorical values: 0=No history\"|1= yes History|2=\"Possible History, visit: M0",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"myocardial infarction\", \"additional_entities\": [\"history of\"], \"categories\": [\"no history\", \"yes history\", \"possible history\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "presence of leg edema left (no/mild/modearet/severe), data type: categorical, categorical values: keine=none|mild=mild|mäßig=moderate|stark=severe, visit: follow-up 18 months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"leg edema\", \"additional_entities\": [\"left\", \"severity\"], \"categories\": [\"none\", \"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "Max amount of Edema between BL baseline and Visit1, data type: categorical, categorical values: 0= never|1= ankle level|2= less than half lower leg|3= more than half lower leg, visit: month 1",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"peripheral edema\", \"additional_entities\": [\"maximum\", \"extent\", \"between baseline and visit 1\"], \"categories\": [\"never\", \"ankle level\", \"less than half lower leg\", \"more than half lower leg\"], \"unit\": null, \"visit\": \"follow-up 1 month\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "F3 Heart failure YES, actual NYHA class, data type: categorical, categorical values: 0=No NYHA class| 1=I| 2=II| 3=III| 4=IV, visit: Visit 4/18 Months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"new york heart association class\", \"additional_entities\": [\"heart failure\", \"current\"], \"categories\": [\"no new york heart association class\", \"new york heart association class i\", \"new york heart association class ii\", \"new york heart association class iii\", \"new york heart association class iv\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "Rhythm on ECG at baseline according to including centre, data type: categorical, categorical values: 0 = Sinus rhythm | 1 = Atrial fibrillation | 2=Atrial flutter | 3=Pacemaker rhythm | 4=Other, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"heart rhythm\", \"additional_entities\": [\"electrocardiogram\"], \"categories\": [\"sinus rhythm\", \"atrial fibrillation\", \"atrial flutter\", \"pacemaker rhythm\", \"other\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "event",
+   "input": "Max Hyperkalemia AE-Severity adverse event-severity, data type: categorical, categorical values: 1=mild| 2=moderately impacting daily life| 3=severely inpacting daily life| 4=required hospitalisation| 5=caused death",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"hyperkalemia\", \"additional_entities\": [\"adverse event\", \"severity\", \"maximum\"], \"categories\": [\"mild\", \"moderately impacting daily life\", \"severely impacting daily life\", \"required hospitalisation\", \"caused death\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "Cause of death, data type: categorical, categorical values: 0=alive | 1=Sudden cardiac death | 2=Worsening heart failure | 3= Coronary ischaemia | 4= Other cardiac | 5=Stroke | 6=Cancer | 7=Infection | 8=Renal failure | 9=Hepatic failure | 10=Other | 11=Unknown",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"cause of death\", \"additional_entities\": null, \"categories\": [\"alive\", \"sudden cardiac death\", \"worsening heart failure\", \"coronary ischemia\", \"other cardiac\", \"stroke\", \"cancer\", \"infection\", \"renal failure\", \"hepatic failure\", \"other\", \"unknown\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "cause of death: All coronary heart disease, data type: categorical, categorical values: 0=no| 1=yes| -1=yes (unk mortality)| 5=nonfatal censor| 6= fatal censor",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"cause of death\", \"additional_entities\": [\"coronary heart disease\"], \"categories\": [\"no\", \"yes\", \"yes (unknown mortality)\", \"nonfatal censor\", \"fatal censor\"], \"unit\": null, \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "Time to first Heart Failure hospitalisation or death, data type: numeric, unit: (days)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"composite endpoint\", \"additional_entities\": [\"hospital admission for heart failure\", \"death\", \"time to event\", \"first\"], \"categories\": null, \"unit\": \"days\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "Date of First all-cause Hospitalization at 5 years FUP, data type: date, unit: (yyyy/mm/dd)",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"date of admission\", \"first\", \"all causes\", \"within 5 years of follow-up\"], \"categories\": null, \"unit\": \"yyyy/mm/dd\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "F1 Hospitalisation for other reason YES, hospitalisation, data type: categorical, categorical values: 1=same hospital| 2=other hospital, visit: Visit 2/6 Months",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"other reason\"], \"categories\": [\"same hospital\", \"other hospital\"], \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "reason for third hospitalisation - free text field, data type: text, visit: baseline time",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"reason\", \"third\", \"free text\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "Description other cardiovascular reason (if deceased for Other cardiovascular events), data type: text, visit: visit 2/6 months",
+   "output": "{\"domain\": \"death\", \"base_entity\": \"cause of death\", \"additional_entities\": [\"other cardiovascular\", \"free text\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 6 months\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "Baseline - other pathology - ICD-9 code pathology 2, data type: text, visit: Visit 0/entry",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"diagnosis\", \"additional_entities\": [\"other\", \"icd-9 code\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "F2 Reason for missing visit, data type: categorical, categorical values: 0=Clinical visit| 1=Deceased| 2=Visit refused| 3=Untraceable| 4=Telephone visit| 5=Other, visit: Visit 3/1 year",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"reason for missing visit\", \"additional_entities\": null, \"categories\": [\"clinical visit\", \"deceased\", \"visit refused\", \"untraceable\", \"telephone visit\", \"other\"], \"unit\": null, \"visit\": \"follow-up 1 year\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "R2 treatment, data type: categorical, categorical values: 4=Control| 5=Pravastatin, visit: Visit 0/entry",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"randomised treatment arm\", \"additional_entities\": null, \"categories\": [\"control\", \"pravastatin\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lifestyle",
+   "input": "Number of cigarettes currently smoked per day, data type: categorical, categorical values: 76=occasional (less than one per day)|77=don't know|88 =not applicable, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"number of cigarettes smoked per day\", \"additional_entities\": [\"current\"], \"categories\": [\"occasional (less than one per day)\", \"don't know\", \"not applicable\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "lab",
+   "input": "tsh, data type: numeric, unit: mU/L, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"thyrotropin [units/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mu/l\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "date of diagnosis of type 2 diabetes, data type: date, unit: dd-mm-yyyy, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"type 2 diabetes mellitus\", \"additional_entities\": [\"date of diagnosis\"], \"categories\": null, \"unit\": \"dd-mm-yyyy\", \"visit\": \"baseline time|follow-up\"}"
+  },
+  {
+   "kind": "event",
+   "input": "discharge date index hospitalisation, data type: date, unit: yyyy-mm-dd",
+   "output": "{\"domain\": \"visit_occurrence\", \"base_entity\": \"hospital admission\", \"additional_entities\": [\"date of discharge\", \"index\"], \"categories\": null, \"unit\": \"yyyy-mm-dd\", \"visit\": null}"
+  },
+  {
+   "kind": "drug",
+   "input": "furosemide frequency (e.g. twice daily), data type: categorical, categorical values: once daily|twice daily|three times daily, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"furosemide\", \"additional_entities\": [\"frequency\"], \"categories\": [\"once daily\", \"twice daily\", \"three times daily\"], \"unit\": null, \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "vital",
+   "input": "systolic blood pressure lying (mmHg), data type: numeric, unit: mmHg, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"systolic blood pressure\", \"additional_entities\": [\"lying\"], \"categories\": null, \"unit\": \"mmhg\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "admin",
+   "input": "F2 other drugs - code 3, data type: text, visit: visit4/3months",
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"drug\", \"additional_entities\": [\"other\", \"code\"], \"categories\": null, \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+  },
+  {
+   "kind": "condition",
+   "input": "voorgeschiedenis hartinfarct, data type: categorical, categorical values: 0=nee|1=ja, visit: baseline time",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"myocardial infarction\", \"additional_entities\": [\"history of\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  }
+ ]
+}

@@ -4,11 +4,12 @@ from rag.embeddingfilter import MyEmbeddingsFilter
 from rag.compress import CustomCompressionRetriever, CustomMergeRetriever
 from langchain.retrievers.document_compressors import LLMChainExtractor
 import json
+import os
 
 # import random
 from rag.utils import global_logger as logger
 from rag.data_loader import load_data
-from rag.manager import LLMManager
+from rag.manager import LLMManager, qdrant_api_key
 
 # from langchain.schema import Document
 # import argparse
@@ -105,7 +106,8 @@ def _create_payload_index(client, collection_name):
 
 def check_collection_exists(collection_name:str):
     """Check if a collection exists in Qdrant."""
-    client = QdrantClient(url=VECTOR_PATH, port=QDRANT_PORT, https=True, timeout=300)
+    client = QdrantClient(url=VECTOR_PATH, port=QDRANT_PORT, https=True, timeout=300,
+                          api_key=qdrant_api_key())
     try:
         exists = client.collection_exists(collection_name)
         logger.info(f"Collection '{collection_name}' exists: {exists}")
@@ -119,7 +121,7 @@ def generate_vector_index(
     sparse_embedding=None,
     url=VECTOR_PATH,
     port=QDRANT_PORT,
-    docs_file="/Users/komalgilani/Desktop/cde_mapper/data/output/concepts.jsonl",
+    docs_file=None,
     mode="inference",
     collection_name="concept_mapping",
     topk=10,
@@ -127,7 +129,7 @@ def generate_vector_index(
     if sparse_embedding is None:
         # Qdrant/bm42-all-minilm-l6-v2-attentions
         sparse_embedding = FastEmbedSparse(model_name="prithivida/Splade_PP_en_v1")
-    client = QdrantClient(url=url, port=port, https=True, timeout=300)
+    client = QdrantClient(url=url, port=port, https=True, timeout=300, api_key=qdrant_api_key())
     # client = QdrantClient(":memory:")
     logger.info(f"collection exist: {client.collection_exists(collection_name)}")
     if client.collection_exists(collection_name):
@@ -135,7 +137,16 @@ def generate_vector_index(
     else:
         vector_count = 0
     if vector_count == 0 or mode == "recreate":
-        docs = load_docs_from_jsonl(docs_file) if mode == "recreate" else None
+        # validate the documents before the existing collection is deleted
+        if not docs_file or not os.path.exists(docs_file):
+            raise ValueError(
+                f"Collection '{collection_name}' must be (re)built (mode='{mode}', "
+                f"{vector_count} vectors) but no documents file was found: {docs_file!r}. "
+                "Pass --document_file_path with a JSONL file of documents."
+            )
+        docs = load_docs_from_jsonl(docs_file)
+        if not docs:
+            raise ValueError(f"No documents found in {docs_file}")
         logger.info(f"Docs: {len(docs)}")
         client.delete_collection(collection_name=collection_name)
         vector_store = CustomQdrantVectorStore.from_documents(
@@ -145,6 +156,7 @@ def generate_vector_index(
             url=url,
             port=port,
             https=True,
+            api_key=qdrant_api_key(),
             vector_name="omop_dense_vector",
             sparse_vector_name="omop_sparse_vector",
             sparse_embedding=sparse_embedding,
@@ -270,7 +282,26 @@ def initiate_api_retriever_all_concepts():
     return compression_retriever
 
 
+# Decomposition gives OMOP table names; the filters below are keyed by short names. Without
+# this translation every table except measurement/observation fell through to the generic
+# filter (e.g. drug_exposure could not see plain RxNorm concepts).
+FILTER_DOMAIN = {
+    "drug_exposure": "drug",
+    "condition_occurrence": "condition",
+    "procedure_occurrence": "procedure",
+    "visit_occurrence": "visit",
+    "visit_detail": "visit",
+    "person": "demographics",
+}
+
+
+def filter_domain(domain):
+    d = str(domain or "all").strip().lower()
+    return FILTER_DOMAIN.get(d, d)
+
+
 def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=10):
+    domain = filter_domain(domain)
     api_retriever = api_retriever_wrapper.base_retriever
     if domain == "unit":
         api_retriever.filters = AthenaFilters(
@@ -284,8 +315,7 @@ def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=1
         )
     elif domain == "measurement":
         api_retriever.filters = AthenaFilters(
-            domain=["Measurement", "Meas Value", "Observation", "Spec Anatomic Site"],
-            vocabulary=["LOINC", "SNOMED"],
+            vocabulary=["LOINC", "SNOMED", "OMOP Extension"],
             standard_concept=["Standard"],
         )
     elif domain == "drug":
@@ -296,7 +326,6 @@ def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=1
         )
     elif domain == "observation":
         api_retriever.filters = AthenaFilters(
-            domain=["Observation", "Meas Value"],
             vocabulary=["SNOMED", "LOINC", "OMOP Extension"],
         )
     elif domain == "visit":
@@ -326,6 +355,7 @@ def update_api_search_filter(api_retriever_wrapper, domain="observation", topk=1
 
 
 def update_qdrant_search_filter(retriever, domain="all", topk=10):
+    domain = filter_domain(domain)
     if domain == "unit":
         retriever.search_kwargs["filter"] = rest.Filter(
             must=[
@@ -365,21 +395,13 @@ def update_qdrant_search_filter(retriever, domain="all", topk=10):
             ]
         )
     elif domain == "measurement":
+        # no concept-domain restriction: a measured variable's concept can sit in another
+        # domain; OMOP Extension holds e.g. the MOS SF-36 item concepts
         retriever.search_kwargs["filter"] = rest.Filter(
             must=[
                 rest.FieldCondition(
-                    key="metadata.vocab", match=rest.MatchAny(any=["loinc", "snomed"])
-                ),
-                rest.FieldCondition(
-                    key="metadata.domain",
-                    match=rest.MatchAny(
-                        any=[
-                            "measurement",
-                            "meas value",
-                            "observation",
-                            "spec anatomic site",
-                        ]
-                    ),
+                    key="metadata.vocab",
+                    match=rest.MatchAny(any=["loinc", "snomed", "omop extension"]),
                 ),
                 rest.FieldCondition(
                     key="metadata.is_standard", match=rest.MatchAny(any=["S"])
@@ -408,15 +430,13 @@ def update_qdrant_search_filter(retriever, domain="all", topk=10):
         or domain == "history of events"
         or domain == "life style"
     ):
+        # no concept-domain restriction: observation variables often use concepts from the
+        # measurement or condition domain (e.g. questionnaire items, symptoms)
         retriever.search_kwargs["filter"] = rest.Filter(
             must=[
                 rest.FieldCondition(
                     key="metadata.vocab",
                     match=rest.MatchAny(any=["snomed", "loinc", "omop extension"]),
-                ),
-                rest.FieldCondition(
-                    key="metadata.domain",
-                    match=rest.MatchAny(any=["observation", "meas value"]),
                 ),
                 rest.FieldCondition(
                     key="metadata.is_standard", match=rest.MatchAny(any=["S"])
@@ -556,7 +576,7 @@ def update_merger_retriever(
 
 
 def set_compression_retriever(base_retriever) -> CustomCompressionRetriever:
-    embedding = SAPEmbeddings()
+    embedding = SAPEmbeddings(model_id=EMB_MODEL_NAME)
     embeddings_filter = MyEmbeddingsFilter(
         embeddings=embedding, similarity_threshold=0.5
     )

@@ -1,3 +1,5 @@
+import json
+import hashlib
 from langchain_huggingface import HuggingFaceEndpoint
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
@@ -17,9 +19,27 @@ from langchain_core.example_selectors import (
 )
 from typing import List, Dict, Optional, Any
 from langchain_core.embeddings import Embeddings
-from langchain_community.embeddings import FastEmbedEmbeddings
+from langchain_community.embeddings import FastEmbedEmbeddings  # noqa: F401 (kept for other users)
+from langchain_huggingface import HuggingFaceEmbeddings
 from qdrant_client import QdrantClient
 from .param import VECTOR_PATH, QDRANT_PORT
+
+
+def qdrant_api_key():
+    """API key for the Qdrant server from QDRANT_API_KEY (environment or .env); None if unset."""
+    load_dotenv()
+    return os.getenv("QDRANT_API_KEY", "").strip() or None
+
+
+# Embedding model used to pick few-shot examples (clinical sentence similarity).
+# Concept retrieval keeps using SapBERT (rag/bi_encoder.py); this only affects example selection.
+EXAMPLE_EMBEDDING_MODEL = "FremyCompany/BioLORD-2023"
+EXAMPLE_INDEX_SUFFIX = EXAMPLE_EMBEDDING_MODEL.split("/")[-1].lower()  # saved index per model
+
+
+def example_embeddings():
+    return HuggingFaceEmbeddings(model_name=EXAMPLE_EMBEDDING_MODEL,
+                                 encode_kwargs={"normalize_embeddings": True})
 
 
 class QdrantClientSingleton:
@@ -28,7 +48,8 @@ class QdrantClientSingleton:
     @classmethod
     def get_instance(cls, url=VECTOR_PATH, port=QDRANT_PORT, prefer_grpc=False):
         if cls._instance is None:
-            cls._instance = QdrantClient(url=url, port=port, https=True, timeout=500)
+            cls._instance = QdrantClient(url=url, port=port, https=True, timeout=500,
+                                         api_key=qdrant_api_key())
             cls._instance.get_collections()
         return cls._instance
 
@@ -89,6 +110,8 @@ class LLMManager:
                     repetition_penalty=1.03,
                     huggingfacehub_api_token=hf_key,
                 )
+        elif model.startswith("litellm/"):
+            active_model = load_litellm_model(model.split("/", 1)[1])
         else:
             if model == "llama3":
                 # active_model = ChatGroq(temperature=0,groq_api_key=groq_api, model="llama-3.1-70b-versatile",max_retries=3)
@@ -209,6 +232,48 @@ class LLMManager:
                 active_model = load_local_llm_instance(model_name="phi3")
 
         return active_model
+
+
+def load_litellm_model(model_name: str):
+    """Chat model served by a LiteLLM proxy (OpenAI-compatible API), e.g. --llm_id litellm/qwen3.8-g2.
+
+    Configuration from the environment (or .env):
+      LITELLM_BASE_URL          proxy URL, e.g. https://<host>/v1   (required)
+      LITELLM_API_KEY           key for the proxy                    (required)
+      LITELLM_REASONING_EFFORT  optional, sent only when set (e.g. low / medium / xhigh;
+                                the accepted values depend on the model)
+      LITELLM_THINKING          on / off (default off). Off sends
+                                chat_template_kwargs.enable_thinking=false: thinking models
+                                (e.g. qwen3.8-g2) answer ~4x faster with short structured
+                                answers; models without thinking ignore it.
+    """
+    load_dotenv()
+    base_url = os.getenv("LITELLM_BASE_URL", "").strip()
+    api_key = os.getenv("LITELLM_API_KEY", "").strip()
+    if not base_url or not api_key:
+        raise ValueError(
+            "LiteLLM model requested but LITELLM_BASE_URL and/or LITELLM_API_KEY are not set "
+            "(environment or .env)."
+        )
+    if not model_name:
+        raise ValueError("LiteLLM model name missing: use --llm_id litellm/<model>.")
+    effort = os.getenv("LITELLM_REASONING_EFFORT", "").strip()
+    thinking = os.getenv("LITELLM_THINKING", "off").strip().lower()
+    if thinking not in ("on", "off"):
+        raise ValueError(f"LITELLM_THINKING must be 'on' or 'off', got {thinking!r}.")
+    extra_body = {}
+    if effort:
+        extra_body["reasoning_effort"] = effort
+    if thinking == "off":
+        extra_body["chat_template_kwargs"] = {"enable_thinking": False}
+    return ChatOpenAI(
+        model=model_name,
+        base_url=base_url,
+        api_key=api_key,
+        temperature=0,
+        max_retries=3,
+        extra_body=extra_body or None,
+    )
 
 
 def load_local_llm_instance(model_name="phi3"):
@@ -347,15 +412,19 @@ class ExampleSelectorManager:
             if context_key not in ExampleSelectorManager._selectors:
                 try:
                     if selector_path is None:
+                        # the saved index is named after the examples' content, so changed
+                        # examples get a new index instead of silently reusing the old one
+                        digest = hashlib.sha1(
+                            json.dumps([e.get("input") for e in examples], sort_keys=True).encode("utf-8")
+                        ).hexdigest()[:10]
                         selector_path = (
-                            f"example_selector/faiss_index_{context_key}"
+                            f"example_selector/faiss_index_{context_key}_{EXAMPLE_INDEX_SUFFIX}_{digest}"
                         )
                         os.makedirs(
                             os.path.dirname(selector_path), exist_ok=True
                         )  # Create the directory if it doesn't exist
                     # Initialize the embeddings
-                    embedding = FastEmbedEmbeddings(model_name="BAAI/bge-small-en-v1.5")
-                    embedding._model = embedding.model_dump().get("_model")
+                    embedding = example_embeddings()
                     # Initialize the selector using the vector store
                     selector = CustomSemanticSimilarityExampleSelector.from_examples(
                         examples=examples,

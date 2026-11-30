@@ -14,6 +14,7 @@ Thumbs.db
 *.log
 
 *.env
+.env
 # Ignore configuration files with sensitive information
 config.ini
 secrets.json
@@ -33,6 +34,24 @@ secrets.json
 *.swp
 *.pyc
 *.DS_Store
-poetry.lock
 resources/models/.locks/models--cambridgeltl--SapBERT-from-PubMedBERT-fulltext/8342f3adf937298e71303d4b7e7a605689e5a844.lock
 *.lock
+docs/BUGFIX_TRACKER.md
+
+# Claude Code personal settings
+.claude/settings.local.json
+data/input/knowledge_base_config.json
+data/input/knowledge_base_dictionaries.txt
+/data/input/maastricht_study
+data/input/template_review/.~lock.cache_conflicts.csv\#
+data/input/template_review/cache_conflicts.csv
+/data/updated_dictionaires
+/resources/logs
+/resources/models
+tests/verify_bugfixes.py
+tests/verify_bugfixes.py
+/scripts
+/data/input/template_review
+/docs
+/scripts
+/extras

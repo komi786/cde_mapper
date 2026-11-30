@@ -27,12 +27,130 @@ import argparse
 # import random
 
 
+# Header spellings seen in the project's data dictionaries -> the column names the loader uses.
+# Headers are lower-cased and whitespace-collapsed before the lookup ("Variable  Label" -> "variable label").
+COLUMN_ALIASES = {
+    "variablename": "variablename", "variable name": "variablename", "variable_name": "variablename",
+    "varname": "variablename",
+    "variablelabel": "variablelabel", "variable label": "variablelabel", "variable_label": "variablelabel",
+    "varlabel": "variablelabel",
+    "categorical": "categorical", "categories": "categorical", "categorical values": "categorical",
+    "units": "units", "unit": "units",
+    "visits": "visits", "visit": "visits",
+    "formula": "formula", "definition": "definition", "vartype": "vartype",
+}
+
+EXCEL_EXTENSIONS = (".xlsx", ".xlsm", ".xls")
+# Another separator followed by "code=" inside one category means the categories were not split with "|".
+WRONG_CATEGORY_SEPARATOR = re.compile(r"[;,\n\r]\s*-?[\w.]+\s*=(?!=)")
+
+
+def normalize_columns(columns) -> list:
+    """Lower-case, collapse whitespace and apply COLUMN_ALIASES; a repeated name keeps only its first column."""
+    normalized, seen = [], set()
+    for col in columns:
+        key = " ".join(str(col).lower().split())
+        key = COLUMN_ALIASES.get(key, key)
+        if key in seen:
+            print(f"Warning: column '{col}' duplicates '{key}' and is ignored.")
+            key = f"{key} (duplicate {len(normalized)})"
+        seen.add(key)
+        normalized.append(key)
+    return normalized
+
+
+def read_dictionary_file(source_path: str) -> pd.DataFrame:
+    """Read a data dictionary from .xlsx/.xls or a delimited text file (",", ";" or tab; UTF-8 or cp1252)."""
+    if source_path.lower().endswith(EXCEL_EXTENSIONS):
+        return pd.read_excel(source_path, header=0)
+    last_error = None
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            with open(source_path, encoding=encoding) as f:
+                sample = f.read(64 * 1024)
+        except UnicodeDecodeError as e:
+            last_error = e
+            continue
+        if not sample.strip():
+            raise pd.errors.EmptyDataError("empty file")
+        try:
+            sep = csv.Sniffer().sniff(sample.splitlines()[0], delimiters=",;\t").delimiter
+        except csv.Error:
+            sep = ","
+        return pd.read_csv(source_path, sep=sep, encoding=encoding, low_memory=False, header=0, index_col=None)
+    raise last_error
+
+
+def parse_categorical(raw):
+    """Parse "code=label|code=label".
+
+    Returns (pairs, problem): pairs is a list of (code, label) or None, problem a reason string or None.
+    Any format problem drops all categories of the variable (the variable itself is still mapped).
+    """
+    if raw is None or (not isinstance(raw, str) and pd.isna(raw)):
+        return None, None
+    text = str(raw).strip()
+    if not text:
+        return None, None
+    pairs, seen = [], set()
+    for part in text.split("|"):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" not in part:
+            return None, f"category '{part}' has no code (expected code=label, e.g. 1=yes)"
+        code, label = (p.strip() for p in part.split("=", 1))
+        if not code or not label:
+            return None, f"category '{part}' has an empty code or label"
+        if WRONG_CATEGORY_SEPARATOR.search(label):
+            return None, f"category '{part}' looks like several categories; separate them with '|'"
+        if code.lower() in seen:
+            return None, f"duplicate code '{code}'"
+        seen.add(code.lower())
+        pairs.append((code, label))
+    return (pairs or None), None
+
+
+def report_category_problems(problems: list, source_path: str) -> None:
+    if not problems:
+        return
+    base, _ = os.path.splitext(source_path)
+    report_path = f"{base}_category_issues.csv"
+    pd.DataFrame(problems).to_csv(report_path, index=False)
+    print(f"\n{len(problems)} variable(s) have invalid categorical values; they are mapped without categories.")
+    for p in problems[:10]:
+        print(f"  line {p['line']} {p['variablename']}: {p['problem']}")
+    if len(problems) > 10:
+        print(f"  ... and {len(problems) - 10} more")
+    print(f"Full list: {report_path}\n")
+    logger.warning(f"{len(problems)} invalid categorical values, see {report_path}")
+
+
 def clean_text(text):
     # Remove leading and trailing spaces
     text = text.strip()
     # Replace multiple spaces with a single space
     text = re.sub(r"\s+", " ", text)
     return text
+
+
+
+DATA_TYPES = {"date": ("datetime", "date", "time", "timestamp"),
+              "text": ("str", "string", "text", "char", "varchar"),
+              "numeric": ("int", "integer", "float", "double", "num", "numeric", "decimal", "real", "number"),
+              "categorical": ("cat", "categorical", "bool", "boolean", "binary", "factor")}
+
+
+def normalize_data_type(vartype, has_categories=False, unit=None):
+    """VARTYPE as one of numeric, categorical, date, text (None when missing or unknown).
+    Listed categories make a variable categorical even when its codes are stored as integers."""
+    t = str(vartype or "").strip().lower()
+    if not t or t == "nan":
+        return "categorical" if has_categories else None
+    kind = next((k for k, names in DATA_TYPES.items() if t in names), None)
+    if has_categories and kind in ("numeric", None):
+        return "categorical"
+    return kind
 
 
 def custom_data_loader(source_path):
@@ -48,8 +166,8 @@ def custom_data_loader(source_path):
     """
     try:
         # Read the CSV file
-        data = pd.read_csv(source_path, low_memory=False, header=0, index_col=None)
-        data.columns = data.columns.str.lower().str.strip()
+        data = read_dictionary_file(source_path)
+        data.columns = normalize_columns(data.columns)
     except FileNotFoundError:
         print(f"Error: The file at {source_path} was not found.")
         return [], False
@@ -62,9 +180,9 @@ def custom_data_loader(source_path):
 
     # Define the required columns to check
     required_columns = {
-        "variable voncept name",
-        "variable voncept omop id",
-        "variable voncept code",
+        "variable concept name",
+        "variable omop id",
+        "variable concept code",
     }
 
     # Normalize column names to handle case sensitivity and leading/trailing spaces
@@ -80,9 +198,16 @@ def custom_data_loader(source_path):
         return data.to_dict(orient="records"), is_mapped
 
     is_mapped = False
+    if "variablelabel" not in data.columns and "variablename" not in data.columns:
+        print(
+            f"Error: no variable name or label column found in {source_path}. "
+            f"Columns: {list(data.columns)}. Expected e.g. 'VARIABLENAME' and 'VARIABLELABEL'."
+        )
+        return [], False
     print("File is not mapped. Proceeding with data processing.")
 
     docs = []
+    category_problems = []
 
     # Iterate through the rows with a progress bar
     for index, row in tqdm(
@@ -114,18 +239,27 @@ def custom_data_loader(source_path):
 
             # Handle 'CATEGORICAL' field
             categorical_raw = row.get("categorical", None)
-            if pd.notna(categorical_raw) and str(categorical_raw).strip():
-                categories = (
-                    str(categorical_raw).lower().strip().split("|")
+            category_pairs, problem = parse_categorical(categorical_raw)
+            if problem:
+                category_problems.append(
+                    {"line": index + 2, "variablename": name, "categorical": str(categorical_raw), "problem": problem}
                 )
-            else:
-                categories = None
+            categories = (
+                [f"{code}={cat_label}".lower() for code, cat_label in category_pairs] if category_pairs else None
+            )
             # visits = None
             # Handle 'UNITS' field
             unit_raw = row.get("units", None)
             unit = str(unit_raw).lower().strip() if pd.notna(unit_raw) else None
 
-            visits = row.get("visits", None)
+            # empty cells are NaN (a float): treat them as "no visit" instead of letting
+            # ", visit: nan" into the query and failing validation (row was silently dropped)
+            visits_raw = row.get("visits", None)
+            visits = (
+                str(visits_raw).strip()
+                if pd.notna(visits_raw) and str(visits_raw).strip()
+                else None
+            )
             # visits = str(visits_raw).lower().strip() if pd.notna(visits_raw) else None
             # if visits and (
             #     "visit" not in label
@@ -192,7 +326,10 @@ def custom_data_loader(source_path):
             
 
             # Construct the 'full_query' string
+            data_type = normalize_data_type(row.get("vartype", None), bool(categories), unit)
             full_query = f"{name}: {label}"
+            if data_type:
+                full_query += f", data type: {data_type}"
             if formula:
                 full_query += f", formula: {formula}"
             if categories:
@@ -211,13 +348,14 @@ def custom_data_loader(source_path):
                 "name": name,
                 "full_query": full_query.strip().lower(),
                 "base_entity": base_entity.strip().lower(),
-                "categories": [cat.split("=")[-1].strip() for cat in categories] if categories else [],
+                "categories": [cat_label.strip().lower() for _, cat_label in category_pairs] if category_pairs else [],
                 "unit": unit,
                 "formula": formula,
                 "domain": "all",
                 "visit": visits,
                 "rel": None,
                 "original_label": label,
+                "data_type": data_type,
             }
             # print(f"Query Dict: {query_dict}")
             # Instantiate the QueryDecomposedModel
@@ -233,6 +371,7 @@ def custom_data_loader(source_path):
             # Handle any other unexpected errors
             print(f"Unexpected error in row {index}: {ex}")
 
+    report_category_problems(category_problems, source_path)
     return docs, is_mapped
 
 
@@ -536,6 +675,10 @@ def load_docs(
     return docs
 
 
+# first-row values that mark a header line in two-column public dataset CSVs
+CSV_HEADER_NAMES = {"name", "id", "cui", "code", "variablename", "variable name"}
+
+
 def load_data(input_file, load_custom=False):
     try:
         queries = []
@@ -545,28 +688,35 @@ def load_data(input_file, load_custom=False):
             queries, is_mapped = custom_data_loader(input_file)
         else:
             if input_file.endswith(".csv"):
+                # public datasets with two columns: name (id), label (mention)
                 with open(input_file, mode="r", encoding="utf-8") as file:
                     reader = csv.reader(file)
-                    data = []
-                    for row in reader:
+                    for row_index, row in enumerate(reader):
                         # print(f"Row: {row}")
-                        if len(row) < 2:  # Ensure the row has exactly 3 columns
+                        if len(row) < 2:  # Ensure the row has at least name and label
                             print(f"Skipping malformed row: {row}")
                             continue
                         key = row[0].strip()
-                        mention = row[1]
+                        mention = row[1].strip().lower()
+                        if row_index == 0 and key.lower() in CSV_HEADER_NAMES:
+                            continue
+                        if not mention:
+                            continue
                         queries.append(
-                            key,
-                            QueryDecomposedModel(
-                                full_query=mention,
-                                base_entity=mention,
-                                categories=[],
-                                unit=None,
-                                formula=None,
-                                domain="all",
-                                rel=None,
-                                original_label=mention,
-                            ),
+                            (
+                                key,
+                                QueryDecomposedModel(
+                                    name=key,
+                                    full_query=mention,
+                                    base_entity=mention,
+                                    categories=[],
+                                    unit=None,
+                                    formula=None,
+                                    domain="all",
+                                    rel=None,
+                                    original_label=mention,
+                                ),
+                            )
                         )
             elif input_file.endswith(".json"):
                 with open(input_file, "r", encoding="utf-8") as file:
@@ -587,14 +737,19 @@ def load_data(input_file, load_custom=False):
                         )
                         for item in data
                     ]
-            elif input_file.endswith(".txt"):
+            elif input_file.endswith((".txt", ".tsv")):
+                # cui||mention[||domain]; .tsv files without "||" use id<TAB>mention[<TAB>domain]
+                is_tsv = input_file.endswith(".tsv")
                 seen_labels = set()
                 with open(input_file, "r", encoding="utf-8") as file:
                     for line in tqdm(file, desc="Loading queries from input file"):
                         line = line.strip()
                         if line == "":
                             continue
-                        parts = line.split("||")
+                        if is_tsv and "||" not in line:
+                            parts = line.split("\t")
+                        else:
+                            parts = line.split("||")
                         # print(f"Parts: {parts}")
                         # if len(parts) < 2 and len(parts) > 0:
                         if len(parts) == 2:
@@ -607,6 +762,7 @@ def load_data(input_file, load_custom=False):
                                     (
                                         cui,
                                         QueryDecomposedModel(
+                                            name=cui,
                                             full_query=query,
                                             base_entity=query,
                                             categories=[],
@@ -632,6 +788,7 @@ def load_data(input_file, load_custom=False):
                                     (
                                         cui,
                                         QueryDecomposedModel(
+                                            name=cui,
                                             full_query=query,
                                             base_entity=query,
                                             categories=[],
@@ -644,12 +801,16 @@ def load_data(input_file, load_custom=False):
                                     )
                                 )
                                 seen_labels.add(query)
+            else:
+                logger.error(
+                    f"Unsupported input file type: {input_file} (expected .csv, .tsv, .txt or .json)"
+                )
 
         # filter duplicates
         print(f"Total queries loaded = {len(queries)}")
         return queries, is_mapped
     except Exception as e:
-        print(f"Error loading data: {e}")
+        logger.error(f"Error loading data from {input_file}: {e}", exc_info=True)
         return None, is_mapped
 
 
