@@ -48,8 +48,6 @@ data/input/template_review/cache_conflicts.csv
 /data/updated_dictionaires
 /resources/logs
 /resources/models
-tests/verify_bugfixes.py
-tests/verify_bugfixes.py
 /scripts
 /data/input/template_review
 /docs
