@@ -60,3 +60,6 @@ data/input/template_review/cache_conflicts.csv
 # study dictionaries and licensed vocabulary data: never commit
 /data/input/maastricht_study*
 /resources/vocab/
+
+# own search synonyms added to concepts at collection build time: kept locally
+/data/input/concept_synonyms.csv
