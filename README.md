@@ -160,7 +160,7 @@ legacy index and to benchmark evaluation and are not used for mapping dictionari
 
 Mapping takes approximately 10–20 seconds per variable with the default settings.
 
-To compare models, run the same dictionary once per model with a different `--llm_id` and `--output_file`; any model served by the LiteLLM endpoint can be used.
+To compare or use a different model, set a different `--llm_id`; any model served by the LiteLLM endpoint can be used.
 
 ## Output format
 
