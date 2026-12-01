@@ -1929,6 +1929,61 @@ def convert_row_to_entities(row: dict) -> List[Dict[str, any]]:
 
 #     return df
 
+OUTPUT_PARTS = ("Categorical Values", "Variable", "Additional Context", "Unit", "Visit")
+
+
+def output_id_text(value):
+    """OMOP id(s) as written in the output: whole numbers ("8840.0" -> "8840"), several joined by "|"; None if empty."""
+    if value is None or (isinstance(value, float) and value != value):
+        return None
+    text = str(value).strip()
+    if not text or text.lower() == "nan":
+        return None
+    parts = []
+    for part in text.split("|"):
+        part = part.strip()
+        parts.append(str(int(float(part))) if re.fullmatch(r"-?\d+(\.0+)?", part) else part)
+    return "|".join(parts)
+
+
+def output_code_text(code, ids, graph=None):
+    """Concept code(s) as "vocabulary:code" with the code spelled as in the vocabulary graph (UCUM is case-sensitive:
+    "ucum:mg/dl" -> "ucum:mg/dL"), matched to the OMOP ids by position. The vocabulary prefix is kept; a code whose
+    id is missing from the graph, or a list whose length differs from the ids, is kept as it is."""
+    if not isinstance(code, str) or not code.strip() or not ids or graph is None:
+        return code
+    codes, id_list = code.split("|"), str(ids).split("|")
+    if len(codes) != len(id_list):
+        return code
+    out = []
+    for c, i in zip(codes, id_list):
+        c, i = c.strip(), i.strip()
+        if i.isdigit() and int(i) in graph:
+            concept = graph.concept(int(i))
+            prefix = c.split(":", 1)[0] if ":" in c else str(concept["vocab"]).lower()
+            c = f"{prefix}:{concept['code']}"
+        out.append(c)
+    return "|".join(out)
+
+
+def canonical_output_columns(columns, graph=None):
+    """In place: OMOP id columns as whole numbers and code columns in the vocabulary's spelling (see above).
+    The graph is loaded once when not given; without one, only the ids are normalised."""
+    if graph is None:
+        try:
+            from .vocab_graph import get_graph
+            graph = get_graph()
+        except Exception as e:  # graph file missing: codes stay as they are
+            global_logger.info(f"vocabulary graph not available, codes written as stored: {e}")
+    for part in OUTPUT_PARTS:
+        id_col, code_col = f"{part} OMOP ID", f"{part} Concept Code"
+        if id_col in columns:
+            columns[id_col] = [output_id_text(v) for v in columns[id_col]]
+            if code_col in columns:
+                columns[code_col] = [output_code_text(c, i, graph) for c, i in zip(columns[code_col], columns[id_col])]
+    return columns
+
+
 def append_results_to_csv(input_file, results, logger:any, output_file_path=None, llm_id: str = "") -> pd.DataFrame:
     """
     Reads the input CSV file, uses the number of rows according to `results` length, appends new columns,
@@ -2026,6 +2081,7 @@ def append_results_to_csv(input_file, results, logger:any, output_file_path=None
         # "Prediction": extract_context("prediction"),
         # "Reasoning": extract_context("reasoning"),
     }
+    canonical_output_columns(new_columns_data)  # ids as whole numbers, codes spelled as in the vocabulary
     if os.getenv("CDE_REVIEW_LLM", "").strip():  # second opinion of the review model, for the reviewer
         new_columns_data["Reasoning"] = extract_context("reasoning")
     # for the reviewer: accept / corrected / reject (empty = not reviewed yet); values already in the input are kept

@@ -44,10 +44,7 @@ The published article and instructions to reproduce its results are described in
 - Access to an OpenAI-compatible LLM endpoint via [LiteLLM](https://github.com/BerriAI/litellm)
 - Access to a [Qdrant](https://qdrant.tech) server (≥ 1.10) holding the concept collection `concept_mapping_2`
 - The lexical index of the collection, `resources/vocab/concept_mapping_2_lexical.npz`
-
-Access credentials for the project's LiteLLM and Qdrant servers, and the lexical index file, are available from
-the maintainers on request. Alternatively, the collection can be built from an OMOP vocabulary download (see
-[Building the vocabulary resources](#building-the-vocabulary-resources)).
+- The vocabulary graph, `resources/vocab/omop_graph.npz` (answer lists of questionnaire items)
 
 ## Installation
 
@@ -183,9 +180,9 @@ Output for the example input (selected columns):
 
 | VARIABLELABEL | Variable concept | Categorical values | Unit | Visit | Domain |
 |---|---|---|---|---|---|
-| creatinine in serum | Creatinine [Mass/volume] in Serum or Plasma (`loinc:2160-0`) | | milligram per deciliter (`ucum:mg/dl`) | baseline time | measurement |
+| creatinine in serum | Creatinine [Mass/volume] in Serum or Plasma (`loinc:2160-0`) | | milligram per deciliter (`ucum:mg/dL`) | baseline time | measurement |
 | smoking status | tobacco smoking status (`loinc:72166-2`) | never \| former user \| current | | baseline time \| Follow-up 1 year | observation |
-| systolic blood pressure | systolic blood pressure (`loinc:8480-6`) | | millimeter mercury column (`ucum:mm[hg]`) | baseline time \| Follow-up 1 year | measurement |
+| systolic blood pressure | systolic blood pressure (`loinc:8480-6`) | | millimeter mercury column (`ucum:mm[Hg]`) | baseline time \| Follow-up 1 year | measurement |
 | taking aspirin | aspirin (`rxnorm:1191`) | no \| yes | | baseline time | drug_exposure |
 | history of diabetes mellitus | diabetes mellitus (`snomed:73211009`) | no \| yes | | baseline time | condition_occurrence |
 
@@ -273,7 +270,7 @@ must not be redistributed; `resources/vocab/` is excluded from version control.
 ## Testing
 
 ```bash
-.venv/bin/python tests/verify_bugfixes.py
+.venv/bin/python tests/test_pipeline.py
 .venv/bin/python tests/test_consensus.py
 ```
 
