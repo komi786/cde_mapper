@@ -71,6 +71,61 @@ def concept_texts(name, synonyms):
     return dense, lexical_only
 
 
+ATC5_LINK = "ATC - RxNorm pr lat"  # ATC 5th code -> its RxNorm ingredient(s)
+ATC5_SKIP = __import__("re").compile(r"\band\b|\bwith\b|combination|,|\(\d+[A-Z][a-z]?\)")  # combinations, isotopes
+
+
+def atc5_synonyms_enabled():
+    """CDE_ATC5_SYNONYMS (default on): the ATC 5th name becomes a synonym of its RxNorm ingredient, so labels
+    written with the ATC/INN name ("acetylsalicylic acid") reach the RxNorm ingredient ("aspirin") while drug
+    searches leave ATC 5th out (rag/retriever.py, CDE_EXCLUDE_DRUG_CLASSES)."""
+    return os.getenv("CDE_ATC5_SYNONYMS", "1").strip() not in ("0", "false", "no")
+
+
+def atc5_ingredient_synonyms(g):
+    """{RxNorm ingredient id: [ATC 5th name]} from the graph link; empty when the graph lacks it.
+    ATC name with the route suffix removed ("enalapril; oral, parenteral" -> "enalapril"); combination
+    ("ramipril and diuretics") and radiolabelled ("xenon (133Xe) gas") names skipped. Several linked
+    ingredients (enalapril + enalaprilat): only the one named like the ATC code. An ingredient keeps the
+    ATC name only if it is its single name different from its own (several = loose links, skipped)."""
+    names = {}
+    for atc in g.relations_sources(ATC5_LINK):
+        c = g.concept(atc)
+        if c["class"].lower() != "atc 5th":
+            continue
+        name = c["name"].split(";")[0].strip()
+        if not name or ATC5_SKIP.search(name):
+            continue
+        targets = g.related(atc, ATC5_LINK)
+        if len(targets) > 1:
+            targets = [t for t in targets if _name_key(g.name(t)) == _name_key(name)]
+        if len(targets) == 1:
+            names.setdefault(targets[0], {}).setdefault(_name_key(name), name)
+    out = {}
+    for t, by_key in names.items():
+        other = [n for k, n in by_key.items() if k != _name_key(g.name(t))]
+        if len(other) == 1:
+            out[t] = other
+    return out
+
+
+EXTRA_SYNONYMS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "input", "concept_synonyms.csv")
+
+
+def extra_synonyms(path=EXTRA_SYNONYMS):
+    """{concept id: [synonym]} from the project's own synonym file (columns concept_id, synonym; other columns are
+    notes): search names a vocabulary lacks ("follow-up 12 months" for SNOMED "Follow-up 1 year"). Empty when the file
+    is absent. After editing the file, update the listed concepts with --only."""
+    import csv
+    out = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                if (r.get("concept_id") or "").strip().isdigit() and (r.get("synonym") or "").strip():
+                    out.setdefault(int(r["concept_id"]), []).append(r["synonym"].strip())
+    return out
+
+
 def select_concepts(graph_path=GRAPH_PATH):
     """[(concept_id, dense texts, lexical-only texts, payload)] for the concepts in the collection."""
     from .vocab_graph import VocabGraph
@@ -82,11 +137,14 @@ def select_concepts(graph_path=GRAPH_PATH):
     keep = np.isin(vocab, list(VOCABS)) & (np.isin(std, ["S", "C"]) | np.isin(vocab, list(NON_STANDARD_INCLUDED)))
     keep &= ~np.isin(vocab, ["RxNorm", "RxNorm Extension"]) | np.isin(cls, list(RXNORM_KEEP_CLASSES))
     has_answers = set(g.relations_sources("Has Answer")) | set(g.relations_sources("Has precoord pair"))
+    extra = atc5_ingredient_synonyms(g) if atc5_synonyms_enabled() else {}
+    for cid, names in extra_synonyms().items():
+        extra[cid] = names + extra.get(cid, [])
     out = []
     for k in np.flatnonzero(keep):
         cid = int(g.ids[k])
         c = g.concept(cid)
-        dense, lexical_only = concept_texts(c["name"], c["synonyms"])
+        dense, lexical_only = concept_texts(c["name"], extra.get(cid, []) + c["synonyms"])
         payload = {"concept_id": cid, "name": c["name"], "code": c["code"], "vocab": c["vocab"].lower(),
                    "domain": c["domain"].lower(), "concept_class": c["class"].lower(),
                    "standard": c["std"] or "N", "has_answers": cid in has_answers, "synonyms": dense[1:]}
@@ -286,6 +344,37 @@ def build(name, limit=None, recreate=False, max_texts=500, block=4000):
     print(f"done in {(time.time() - t0) / 60:.0f} min; indexing continues on the server", flush=True)
 
 
+def update_concepts(name, concept_ids):
+    """Re-embed and replace the given concepts in an existing collection (after a change of their name or
+    synonyms); uses the collection's fitted lexical table, touches no other point."""
+    from qdrant_client import models as m
+    lex_path = os.path.join(VOCAB_DIR, f"{name}_lexical.npz")
+    if not os.path.exists(lex_path):
+        raise SystemExit(f"{lex_path} is missing: copy it from where the collection was built")
+    wanted = set(int(i) for i in concept_ids)
+    part = [c for c in select_concepts() if c[0] in wanted]
+    missing = wanted - {c[0] for c in part}
+    if missing:
+        raise SystemExit(f"not among the collection's concepts: {sorted(missing)}")
+    qc = client()
+    if not qc.collection_exists(name):
+        raise SystemExit(f"collection {name} does not exist")
+    enc = {k: Encoder(*v) for k, v in MODELS.items()}
+    flat = [t for c in part for t in c[1]]
+    dense = {k: e(flat) for k, e in enc.items()}
+    sparse = concept_lexical(Lexical(lex_path), [c[1] + c[2] for c in part])
+    points, pos = [], 0
+    for c, (idx, val) in zip(part, sparse):
+        n = len(c[1])
+        vec = {k: dense[k][pos:pos + n].tolist() for k in MODELS}
+        vec["lexical"] = m.SparseVector(indices=idx, values=val)
+        pos += n
+        points.append(m.PointStruct(id=c[0], vector=vec, payload=c[3]))
+        print(f"  {c[0]} {c[1][0]!r}: texts {c[1]}", flush=True)
+    qc.upsert(name, points=points, wait=True)
+    print(f"updated {len(points)} concepts in {name}", flush=True)
+
+
 # ---------- search ----------
 RRF_K = 61  # Qdrant counts ranks from 0: k=61 equals the k=60 used in the storage test
 HNSW_EF = 512
@@ -321,7 +410,12 @@ def main():
     ap.add_argument("--limit", type=int, default=None, help="first N concepts only (smoke test)")
     ap.add_argument("--recreate", action="store_true")
     ap.add_argument("--max-texts", type=int, default=500, help="texts per upload request (32 MB server limit)")
+    ap.add_argument("--only", default=None, help="comma-separated concept ids: re-embed and replace only these "
+                                                "in an existing collection")
     a = ap.parse_args()
+    if a.only:
+        update_concepts(a.collection, [i for i in a.only.replace(" ", "").split(",") if i])
+        return
     build(a.collection, a.limit, a.recreate, a.max_texts)
 
 

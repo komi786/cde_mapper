@@ -20,8 +20,10 @@ def best_string_match(query: str, candidates: list, threshold: float = 90.0, ind
     print(f"candidate_strings={candidate_strings}")
     query = query.strip().lower()
 
-    # Get the best match and its score
-    result = process.extractOne(query, candidate_strings, scorer=fuzz.WRatio)
+    # whole-string similarity: near-identical spellings only (typos, plurals). WRatio scored a term that is
+    # only contained in a longer entry as 90-95 ("history of" -> "history of pci", "systolic blood pressure"
+    # -> "maximum systolic blood pressure"), so cached answers of other variables were reused.
+    result = process.extractOne(query, candidate_strings, scorer=fuzz.ratio)
     if result and result[1] >= threshold:
         # Return the whole tuple from the list
         print(f"Best match found: {result[0]} with score {result[1]}")

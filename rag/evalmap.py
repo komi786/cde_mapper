@@ -44,12 +44,12 @@ EXPLANATION_PATTERN = re.compile(
 #     return pred_dict
 
 
-def perform_mapping_eval_for_variable(var_: dict, llm_id: str = "llama3.1") -> dict:
+def perform_mapping_eval_for_variable(var_: dict, llm_id: str = "llama3.1", source: str = None) -> dict:
     variable = var_
     print(f"Evaluating variable: {variable}")
     # delete VARIABLE NAME key from variable
     # variable.pop("VARIABLE NAME")
-    explanation = evaluate_final_mapping(variable, llm_id)
+    explanation = evaluate_final_mapping(variable, llm_id, source=source)
     explanation = explanation.lower().strip()
     print(f"Explanation for {variable['VARIABLE LABEL']}: {explanation}")
     match = EXPLANATION_PATTERN.search(explanation)

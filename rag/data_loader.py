@@ -250,7 +250,8 @@ def custom_data_loader(source_path):
             # visits = None
             # Handle 'UNITS' field
             unit_raw = row.get("units", None)
-            unit = str(unit_raw).lower().strip() if pd.notna(unit_raw) else None
+            # the unit keeps its case: UCUM codes are case-sensitive (mU = milliunit, MU = megaunit)
+            unit = str(unit_raw).strip() if pd.notna(unit_raw) else None
 
             # empty cells are NaN (a float): treat them as "no visit" instead of letting
             # ", visit: nan" into the query and failing validation (row was silently dropped)
@@ -346,7 +347,7 @@ def custom_data_loader(source_path):
             # Create a dictionary for the QueryDecomposedModel
             query_dict = {
                 "name": name,
-                "full_query": full_query.strip().lower(),
+                "full_query": full_query.strip(),  # parts are lower-cased above; the unit keeps its case
                 "base_entity": base_entity.strip().lower(),
                 "categories": [cat_label.strip().lower() for _, cat_label in category_pairs] if category_pairs else [],
                 "unit": unit,

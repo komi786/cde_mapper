@@ -49,7 +49,7 @@
   {
    "kind": "lab",
    "input": "triglycerides (mg/dl) at 1 year follow up, data type: numeric, unit: mg/dl, visit: visit4/12months",
-   "output": "{\"domain\": \"measurement\", \"base_entity\": \"triglyceride [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"follow-up 12 months\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"triglyceride [mass/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mg/dl\", \"visit\": \"follow-up 1 year\"}"
   },
   {
    "kind": "lab",
@@ -249,7 +249,7 @@
   {
    "kind": "imaging",
    "input": "atrial fibrillation on ecg, data type: categorical, categorical values: no|yes, visit: visit1/baseline",
-   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"atrial fibrillation\", \"additional_entities\": [\"electrocardiogram\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"atrial fibrillation\", \"additional_entities\": [\"ecg finding\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
   },
   {
    "kind": "imaging",
@@ -314,7 +314,7 @@
   {
    "kind": "condition",
    "input": "family history of premature coronary heart disease y/n, data type: categorical, categorical values: yes|no, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
-   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"family history of premature coronary heart disease\", \"additional_entities\": null, \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"family history of premature coronary heart disease\", \"additional_entities\": null, \"categories\": [\"yes\", \"no\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
   },
   {
    "kind": "condition",
@@ -329,12 +329,12 @@
   {
    "kind": "condition",
    "input": "peripheral edema, data type: categorical, categorical values: none|mild|moderate|severe, visit: month 0/ baseline",
-   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"peripheral edema\", \"additional_entities\": null, \"categories\": [\"none\", \"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": \"baseline time\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"peripheral edema\", \"additional_entities\": null, \"categories\": [\"none\", \"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": \"baseline time\"}"
   },
   {
    "kind": "condition",
    "input": "ckd stage, data type: categorical, categorical values: stage 1|stage 2|stage 3a|stage 3b|stage 4|stage 5, visit: visit4/3months",
-   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"chronic kidney disease\", \"additional_entities\": [\"disease stage\"], \"categories\": [\"chronic kidney disease stage 1\", \"chronic kidney disease stage 2\", \"chronic kidney disease stage 3a\", \"chronic kidney disease stage 3b\", \"chronic kidney disease stage 4\", \"chronic kidney disease stage 5\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"chronic kidney disease\", \"additional_entities\": [\"disease stage\"], \"categories\": [\"chronic kidney disease stage 1\", \"chronic kidney disease stage 2\", \"chronic kidney disease stage 3a\", \"chronic kidney disease stage 3b\", \"chronic kidney disease stage 4\", \"chronic kidney disease stage 5\"], \"unit\": null, \"visit\": \"follow-up 3 months\"}"
   },
   {
    "kind": "condition",
@@ -364,7 +364,7 @@
   {
    "kind": "drug",
    "input": "arb (angiotensin receptor blocker), data type: categorical, categorical values: no|yes, visit: phase 1 (baseline visits)",
-   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"angiotensin ii receptor blockers\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"angiotensin ii receptor blockers (arbs), plain\", \"additional_entities\": null, \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
   },
   {
    "kind": "drug",
@@ -704,7 +704,7 @@
   {
    "kind": "lab",
    "input": "citrate in 24h urine collection (µmol/mmol creat), data type: numeric, unit: µmol/mmol creatinine, visit: visit 2/6 months",
-   "output": "{\"domain\": \"measurement\", \"base_entity\": \"citrate/creatinine [molar ratio] in 24 hour urine\", \"additional_entities\": null, \"categories\": null, \"unit\": \"µmol/mmol\", \"visit\": \"follow-up 6 months\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"citrate/creatinine [molar ratio] in 24 hour urine\", \"additional_entities\": null, \"categories\": null, \"unit\": \"µmol/mmol creatinine\", \"visit\": \"follow-up 6 months\"}"
   },
   {
    "kind": "lab",
@@ -849,7 +849,7 @@
   {
    "kind": "drug",
    "input": "which ACE-inhibitor at baseline, data type: categorical, categorical values: 0=none | 1=Quinapril |2=Spirapril | 3=Benazapril | 4=Perindopril | 5=Fosinopril | 6=Trandolapril |7=Cilazapril | 8=Captopril | 9=Enalapril | 10=Ramipril |11=Lisinopril | 12=other, visit: month 0/ baseline",
-   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"ace inhibitors\", \"additional_entities\": [\"active substance\"], \"categories\": [\"none\", \"quinapril\", \"spirapril\", \"benazepril\", \"perindopril\", \"fosinopril\", \"trandolapril\", \"cilazapril\", \"captopril\", \"enalapril\", \"ramipril\", \"lisinopril\", \"other\"], \"unit\": null, \"visit\": \"baseline time\"}"
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"ace inhibitors, plain\", \"additional_entities\": [\"active substance\"], \"categories\": [\"none\", \"quinapril\", \"spirapril\", \"benazepril\", \"perindopril\", \"fosinopril\", \"trandolapril\", \"cilazapril\", \"captopril\", \"enalapril\", \"ramipril\", \"lisinopril\", \"other\"], \"unit\": null, \"visit\": \"baseline time\"}"
   },
   {
    "kind": "drug",
@@ -859,7 +859,7 @@
   {
    "kind": "drug",
    "input": "ACE inhibitor adjustment at Visit1, data type: categorical, categorical values: 0 = no adjustment| 1= 1 times uptitration| 2= increase more than once| 3= reduction| 4= stop| 5= no adjustment due to side-effect| 6= other, visit: month 1",
-   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"ace inhibitors\", \"additional_entities\": [\"dose adjustment\"], \"categories\": [\"no adjustment\", \"1 times uptitration\", \"increase more than once\", \"reduction\", \"stop\", \"no adjustment due to side-effect\", \"other\"], \"unit\": null, \"visit\": \"follow-up 1 month\"}"
+   "output": "{\"domain\": \"drug_exposure\", \"base_entity\": \"ace inhibitors, plain\", \"additional_entities\": [\"dose adjustment\"], \"categories\": [\"no adjustment\", \"1 times uptitration\", \"increase more than once\", \"reduction\", \"stop\", \"no adjustment due to side-effect\", \"other\"], \"unit\": null, \"visit\": \"follow-up 1 month\"}"
   },
   {
    "kind": "drug",
@@ -889,12 +889,12 @@
   {
    "kind": "condition",
    "input": "presence of leg edema left (no/mild/modearet/severe), data type: categorical, categorical values: keine=none|mild=mild|mäßig=moderate|stark=severe, visit: follow-up 18 months",
-   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"leg edema\", \"additional_entities\": [\"left\", \"severity\"], \"categories\": [\"none\", \"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"leg edema\", \"additional_entities\": [\"left\", \"severity\"], \"categories\": [\"none\", \"mild\", \"moderate\", \"severe\"], \"unit\": null, \"visit\": \"follow-up 18 months\"}"
   },
   {
    "kind": "condition",
    "input": "Max amount of Edema between BL baseline and Visit1, data type: categorical, categorical values: 0= never|1= ankle level|2= less than half lower leg|3= more than half lower leg, visit: month 1",
-   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"peripheral edema\", \"additional_entities\": [\"maximum\", \"extent\", \"between baseline and visit 1\"], \"categories\": [\"never\", \"ankle level\", \"less than half lower leg\", \"more than half lower leg\"], \"unit\": null, \"visit\": \"follow-up 1 month\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"peripheral edema\", \"additional_entities\": [\"maximum\", \"extent\", \"between baseline and visit 1\"], \"categories\": [\"never\", \"ankle level\", \"less than half lower leg\", \"more than half lower leg\"], \"unit\": null, \"visit\": \"follow-up 1 month\"}"
   },
   {
    "kind": "condition",
@@ -969,7 +969,7 @@
   {
    "kind": "lab",
    "input": "tsh, data type: numeric, unit: mU/L, visit: visit1/baseline",
-   "output": "{\"domain\": \"measurement\", \"base_entity\": \"thyrotropin [units/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mu/l\", \"visit\": \"baseline time\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"thyrotropin [units/volume] in serum or plasma\", \"additional_entities\": null, \"categories\": null, \"unit\": \"mU/L\", \"visit\": \"baseline time\"}"
   },
   {
    "kind": "condition",
@@ -989,7 +989,7 @@
   {
    "kind": "vital",
    "input": "systolic blood pressure lying (mmHg), data type: numeric, unit: mmHg, visit: month 0/ baseline",
-   "output": "{\"domain\": \"measurement\", \"base_entity\": \"systolic blood pressure\", \"additional_entities\": [\"lying\"], \"categories\": null, \"unit\": \"mmhg\", \"visit\": \"baseline time\"}"
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"systolic blood pressure\", \"additional_entities\": [\"lying\"], \"categories\": null, \"unit\": \"mmHg\", \"visit\": \"baseline time\"}"
   },
   {
    "kind": "admin",

@@ -1,3 +1,4 @@
+import ast
 from langchain_core.prompts import (
     ChatPromptTemplate,
     PromptTemplate,
@@ -41,6 +42,30 @@ from .manager import LLMManager, ExampleSelectorManager
 
 parser = JsonOutputParser()
 _fixing_parsers = {}
+
+
+def as_dict_list(results):
+    """A selection answer as a list of dicts. Some models (gemma4) answer with a JSON list of strings that each hold
+    one object, in JSON or Python form ("{'answer': 'Aspirin', 'score': '10'}"); those items are read as dicts too.
+    Returns None when an item is not an object."""
+    if isinstance(results, dict):
+        results = [results]
+    if not isinstance(results, list):
+        return None
+    out = []
+    for item in results:
+        if isinstance(item, str):
+            try:
+                item = json.loads(item)
+            except (ValueError, TypeError):
+                try:
+                    item = ast.literal_eval(item.strip())
+                except (ValueError, SyntaxError):
+                    return None
+        if not isinstance(item, dict):
+            return None
+        out.append(item)
+    return out
 
 
 def parse_json_output(text, llm_name=LLM_ID):
@@ -457,7 +482,7 @@ def get_labels(query: List[QueryDecomposedModel]):
 
 def decomposition_text(text: str, name: str = None) -> str:
     """One text format for the decomposition query and its few-shot example inputs:
-    lowercase, no variable-name prefix, categories as labels (codes dropped), unit without
+    lowercase (the unit keeps its case), no variable-name prefix, categories as labels (codes dropped), unit without
     parentheses, ", key: value" spacing."""
     t = " ".join(str(text or "").split())
     if name and t.lower().startswith(str(name).lower() + ":"):
@@ -470,7 +495,37 @@ def decomposition_text(text: str, name: str = None) -> str:
 
     t = re.sub(r"(categorical values: )([^,]*)", labels_only, t, flags=re.I)
     t = re.sub(r"(unit: )\(([^)]*)\)", r"\1\2", t, flags=re.I)
-    return t.strip().lower()
+    t = t.strip()
+    # everything in lower case except the unit, whose case carries meaning (mU = milliunit, MU = megaunit)
+    m = re.search(r", unit: (.*?)(?=, (?:visit|formula|data type|categorical values): |$)", t)
+    low = t.lower()
+    return low[:m.start(1)] + m.group(1) + low[m.end(1):] if m else low
+
+
+def source_spelling(value, *sources):
+    """`value` as it is written in the first source text that contains it (compared without case), else None."""
+    v = str(value or "").strip()
+    for text in sources:
+        m = re.search(re.escape(v), str(text or ""), flags=re.I) if v else None
+        if m:
+            return m.group(0)
+    return None
+
+
+def apply_case(result, query):
+    """Case of a decomposition answer, decided here and not by the model: every text field lower case; the unit
+    as the dictionary row writes it (unit field, else the label), because its case carries meaning (mU = milliunit)."""
+    low = lambda v: v.strip().lower() if isinstance(v, str) else v
+    for k in ("domain", "base_entity", "visit"):
+        if k in result:
+            result[k] = low(result[k])
+    for k in ("additional_entities", "categories"):
+        if isinstance(result.get(k), list):
+            result[k] = [low(x) for x in result[k]]
+    if isinstance(result.get("unit"), str) and result["unit"].strip():
+        result["unit"] = (source_spelling(result["unit"], getattr(query, "unit", None), getattr(query, "full_query", None))
+                          or result["unit"].strip())
+    return result
 
 
 def decomposition_examples():
@@ -564,8 +619,11 @@ def align_property_with_unit(base_entity, unit):
     return base_entity[:m.start()] + f"[{stated}/volume]" + base_entity[m.end():]
 
 
-_FIELD = re.compile(r'"(domain|base_entity|unit|visit)"\s*:\s*"([^"]*)"')
-_LIST_FIELD = re.compile(r'"(additional_entities|categories)"\s*:\s*\[([^\]]*?)(?:\]|,\s*"\w+"\s*:)')
+_KEYS = r"domain|base_entity|additional_entities|categories|unit|visit"
+# a repeated key ('"base_entity": "base_entity": "beta blocking agents"') is skipped, not read as the value
+_FIELD = re.compile(r'"(domain|base_entity|unit|visit)"\s*:\s*(?:"(?:' + _KEYS + r')"\s*:\s*)*"([^"]*)"')
+# a list ends at "]" or, when left unclosed, where the next key starts (lookahead: that key is read too)
+_LIST_FIELD = re.compile(r'"(additional_entities|categories)"\s*:\s*(?:"(?:' + _KEYS + r')"\s*:\s*)*\[([^\]]*?)(?=\]|,\s*"\w+"\s*:)')
 
 
 def salvage_fields(text):
@@ -579,12 +637,51 @@ def salvage_fields(text):
         if out[k] is None:
             out[k] = v
     for k, v in _LIST_FIELD.findall(text):
-        items = re.findall(r'"([^"]+)"', v)
+        # split on quotes, so an item whose closing quote is missing ('"new onset, ') is kept
+        items = [x.strip(" ,") for x in v.split('"') if x.strip(" ,")]
         out[k] = items or None
     if not out["base_entity"]:
         return None
     metrics.count("decomposition.salvaged_json")
     return out
+
+
+def parse_decomposition(raw, model_name=LLM_ID):
+    """The decomposition JSON of an LLM answer. Valid JSON is used as is. Small models often leave a list
+    unclosed ('"categories": ["yes", "unit": null, "visit": "..."}'); a generic JSON repair then nests the
+    following keys inside the list and the visit or unit is lost. For such answers the fields read one by
+    one (salvage_fields) take precedence over the repaired structure."""
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return parsed
+    except (TypeError, ValueError):
+        pass
+    try:  # local repair only: the LLM-based fixer would be a second model call per row
+        repaired = json_repair.loads(raw)
+    except Exception:
+        repaired = None
+    repaired = repaired if isinstance(repaired, dict) else {}
+    salvaged = salvage_fields(raw) or {}
+    if salvaged:
+        metrics.count("decomposition.fields_from_text")
+    for k in ("additional_entities", "categories"):  # repaired lists can swallow the keys that follow
+        if isinstance(repaired.get(k), list):
+            repaired[k] = [x for x in repaired[k] if isinstance(x, str) and '":' not in x and "':" not in x] or None
+    repaired = {k: v for k, v in repaired.items() if re.fullmatch(r"\w+", str(k))}  # drop keys made of stray text
+    merged = {**repaired, **{k: v for k, v in salvaged.items() if v is not None}}
+    return merged if isinstance(merged.get("base_entity"), str) and merged["base_entity"].strip() else None
+
+
+def readable_decomposition(raw):
+    """True when an answer yields a main entity (a cut-off answer such as '{"domain": "observation", "'
+    does not)."""
+    if not isinstance(raw, str):
+        return False
+    try:
+        return parse_decomposition(raw) is not None
+    except Exception:
+        return False
 
 
 def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=None):
@@ -749,7 +846,6 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                     Never put the visit, the unit or study codes ("1.", "f2", "v3") in base_entity.
                     Never replace a concept with a more general or a more specific one (do not add "acute", a type or a site
                     the label does not state).
-                    Write all values in lowercase.
 
                     Output strict JSON with keys in this order:
                     {{"domain": "", "base_entity": "", "additional_entities": null, "categories": null, "unit": null, "visit": null}}
@@ -774,24 +870,29 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
             # logger.info(f"Token count for extract_information={token_count}")
             chain = final_prompt | active_model
 
-            start_time = time.time()
-            metrics.count("llm.api_calls")
-            with metrics.timed("llm.decomposition"):
-                # send the plain query text (same format as the few-shot examples), not the
-                # object dump: that dump pre-filled base_entity with the raw label, which the
-                # model then copied
-                result = chain.invoke({"input": query_text})
-            logger.info(f"Time taken for extract information={time.time()-start_time} for result={result}")
+            for attempt in range(2):  # one retry when the answer is cut off or unreadable
+                start_time = time.time()
+                metrics.count("llm.api_calls")
+                if attempt:
+                    metrics.count("decomposition.retry")
+                with metrics.timed("llm.decomposition"):
+                    # send the plain query text (same format as the few-shot examples), not the
+                    # object dump: that dump pre-filled base_entity with the raw label, which the
+                    # model then copied
+                    result = chain.invoke({"input": query_text})
+                logger.info(f"Time taken for extract information={time.time()-start_time} for result={result}")
+                if isinstance(result, dict) or readable_decomposition(getattr(result, "content", None)):
+                    break
+                logger.info(f"Decomposition answer unreadable (attempt {attempt + 1}): {getattr(result, 'content', '')[:200]!r}")
             if not isinstance(result, dict):
                 try:
                     raw = result.content
-                    result = parse_json_output(raw, model_name)
-                    if not isinstance(result, dict) or not isinstance(result.get("base_entity"), str):
-                        result = salvage_fields(raw) or result  # malformed JSON from small models
+                    result = parse_decomposition(raw, model_name)
                     if not isinstance(result, dict):
                         return None
                     result = sanitize_keys(result)
                     result = validate_result(result)
+                    result = apply_case(result, query)
                     try:
                         rel = extract_ir(
                             base_entity=result.get("base_entity", None),
@@ -816,6 +917,7 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
             else:
                 result = sanitize_keys(result)
                 result = validate_result(result)
+                result = apply_case(result, query)
                 # chat_history.extend([HumanMessage(content=f"query:{query}, output:{result}")])
                 rel = extract_ir(
                     result.get("base_entity", None),
@@ -870,41 +972,107 @@ def validate_result(result: Dict) -> Dict:
     return result
 
 
-def evaluate_final_mapping(variable_object: Dict, llm_id: str = "llama3.1"):
+_CHECK_PARTS = (("variable concept", "Variable Concept Name", "Variable Concept Code"),
+                ("context concepts", "Additional Context Concept Name", "Additional Context Concept Code"),
+                ("category concepts", "Categorical Values Concept Name", "Categorical Values Concept Code"),
+                ("unit concept", "Unit Concept Name", "Unit Concept Code"),
+                ("visit concept", "Visit Concept Name", "Visit Concept Code"))
+
+
+def mapping_text(variable_object: Dict) -> str:
+    """The mapped concepts of one row as short lines ("unit concept: millimole per liter (ucum:mmol/l)")."""
+    lines = []
+    for part, name_key, code_key in _CHECK_PARTS:
+        name, code = variable_object.get(name_key), variable_object.get(code_key)
+        if name in (None, "", "na") or (isinstance(name, float) and name != name):
+            lines.append(f"- {part}: none")
+        else:
+            lines.append(f"- {part}: {name}" + (f" ({code})" if code not in (None, "", "na") else ""))
+    return "\n".join(lines)
+
+
+def evaluate_final_mapping(variable_object: Dict, llm_id: str = "llama3.1", source: str = None):
+    """A second opinion for the reviewer: the model compares each mapped concept with the variable as written in
+    the dictionary and names what looks wrong. The text goes to the Reasoning column only (never to the cache)."""
     active_model = LLMManager.get_instance(model=llm_id)
-    human_template = f""" Task: Given the variable object as input, assess the mapping accuracy. Use the provided codes and names as correct and do not infer or substitute alternate codes. Additionally, provide an evaluation:
-        - Output "correct" if all codes and domains match input fields.
-        - Output "partially correct" only if some fields are missing.
-        - Do not replace or question provided LOINC/OMOP codes unless they are obviously invalid.
-    **Final Classification: Choose one of the following final classifications and return it on a new line:
-            - correct
-            - partially correct
-            - incorrect
-    Variable : {variable_object}
-    Don't add preamble or additional information. Focus on evaluating the correctness of the mapping codes.
-    """
-    system = "You are a helpful assistant with expertise in clinical data standardization and harmonization."
+    human_template = """Task: review an automatic mapping of one data-dictionary variable to OMOP concepts.
+The mapping may be wrong: do not assume it is correct, and judge it only by what the variable states.
+
+Variable as written in the dictionary:
+{{source}}
+
+Mapping:
+{{mapping}}
+
+Check each part against the variable:
+1. Variable concept: does it mean the same as the label? Compare what is measured or recorded, specimen or body
+   site, method, position or time, and the kind of concept (measurement, condition, drug, procedure, questionnaire
+   item). Say when it is broader, narrower or a different thing.
+2. Context concepts: is each one stated in the variable and not already part of the variable concept?
+3. Category concepts: does each one mean the same as its category, in the same order? Is a category without a
+   concept?
+4. Unit concept: is it the stated unit (same quantity and scale)?
+   A LOINC name states its property in brackets ([Moles/volume], [Mass/volume], [Molar ratio], [Enzymatic
+   activity/volume]): any unit of that property at any scale fits it (nmol/l and mmol/l both fit Moles/volume).
+5. Visit concept: does it match the visit or time point stated?
+A part the variable states that has no concept (none) is also a problem; a part it does not state is not.
+
+Output: one short line per problem, starting with the part, e.g.
+variable concept: the label says lying, the concept is systolic blood pressure without position
+If nothing is wrong write: no problems found
+Last line: **Final classification:** correct | partially correct | incorrect
+(correct = no problems; partially correct = the variable concept is right but another part has a problem;
+incorrect = the variable concept is wrong or missing). No preamble.
+"""
+    system = "You are an expert in clinical data standardisation and OMOP vocabularies who checks mappings critically."
     prompt = ChatPromptTemplate.from_messages(
         [("system", system), ("human", human_template)], template_format="mustache"
     )
-
-    # formatted_messages = prompt.format_messages(variable_object="Your input text here")
-
-    # The above code is using the `format` method on a string variable `prompt` to insert a value into
-    # the string. The value being inserted is "Your input text here" assigned to the `variable_object`
-    # placeholder in the string.
-    # Extract text content from each formatted message
-    # prompt_text = "\n".join([message.content for message in formatted_messages])
-    # count token from final prompt
-    # token_count = count_tokens(prompt_text)
-
-    # logger.info(f"Token count for evaluate_final_mapping={token_count}")
-
+    if not source:
+        source = f"label: {variable_object.get('VARIABLE LABEL', '')}"
     chain = prompt | active_model
     metrics.count("llm.api_calls")
     with metrics.timed("llm.final_evaluation"):
-        result = chain.invoke({"variable_object": variable_object}).content
+        result = chain.invoke({"source": source, "mapping": mapping_text(variable_object)}).content
     return result
+
+
+# Earlier self-check prompt (told the model to take the codes as correct, so it confirmed almost every mapping):
+# def evaluate_final_mapping(variable_object: Dict, llm_id: str = "llama3.1"):
+#     active_model = LLMManager.get_instance(model=llm_id)
+#     human_template = f""" Task: Given the variable object as input, assess the mapping accuracy. Use the provided codes and names as correct and do not infer or substitute alternate codes. Additionally, provide an evaluation:
+#         - Output "correct" if all codes and domains match input fields.
+#         - Output "partially correct" only if some fields are missing.
+#         - Do not replace or question provided LOINC/OMOP codes unless they are obviously invalid.
+#     **Final Classification: Choose one of the following final classifications and return it on a new line:
+#             - correct
+#             - partially correct
+#             - incorrect
+#     Variable : {variable_object}
+#     Don't add preamble or additional information. Focus on evaluating the correctness of the mapping codes.
+#     """
+#     system = "You are a helpful assistant with expertise in clinical data standardization and harmonization."
+#     prompt = ChatPromptTemplate.from_messages(
+#         [("system", system), ("human", selection_output_format(human_template))], template_format="mustache"
+#     )
+#
+#     # formatted_messages = prompt.format_messages(variable_object="Your input text here")
+#
+#     # The above code is using the `format` method on a string variable `prompt` to insert a value into
+#     # the string. The value being inserted is "Your input text here" assigned to the `variable_object`
+#     # placeholder in the string.
+#     # Extract text content from each formatted message
+#     # prompt_text = "\n".join([message.content for message in formatted_messages])
+#     # count token from final prompt
+#     # token_count = count_tokens(prompt_text)
+#
+#     # logger.info(f"Token count for evaluate_final_mapping={token_count}")
+#
+#     chain = prompt | active_model
+#     metrics.count("llm.api_calls")
+#     with metrics.timed("llm.final_evaluation"):
+#         result = chain.invoke({"variable_object": variable_object}).content
+#     return result
 
 
 def generate_information_triples(query, active_model):
@@ -924,7 +1092,7 @@ def generate_information_triples(query, active_model):
             """
         system = "You are a helpful assistant with expertise in semantic web and biomedical domain."
         prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)], template_format="mustache"
+            [("system", system), ("human", selection_output_format(human_template))], template_format="mustache"
         )
         chain = prompt | active_model
         chain_results = chain.invoke({"input": query}).content
@@ -961,6 +1129,32 @@ a different concept that only shares words, or unrelated? Use the unit and the s
 otherwise similar laboratory concepts. Never give the top grade to a candidate that only shares words, and
 do not force a match when no candidate has the variable's meaning.
 Respond only in the JSON format requested."""
+
+
+def selection_explanations():
+    """Whether the selection step asks for an explanation per candidate (CDE_SELECTION_EXPLANATION, default 0).
+    Without them each answer is ~5x shorter: the explanations were most of the output tokens of the two
+    selection calls, which took 95% of the LLM time. The grades and the two-stage design are unchanged."""
+    return os.getenv("CDE_SELECTION_EXPLANATION", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+_EXPLANATION_EDITS = [  # (with explanations, without)
+    ("- Give a short, specific explanation for each score.\n", ""),
+    ("each with 'answer', 'score', and 'explanation'", "each with 'answer' and 'score' only"),
+    ('each containing the keys "answer", "relationship", and "explanation"',
+     'each containing only the keys "answer" and "relationship"'),
+    ("-- Provide a brief justification for your categorization, focusing on the term's relevance, closeness in "
+     "meaning, and specificity.", "--"),
+]
+
+
+def selection_output_format(template):
+    """The selection prompt with or without per-candidate explanations (selection_explanations)."""
+    if selection_explanations():
+        return template
+    for with_, without in _EXPLANATION_EDITS:
+        template = template.replace(with_, without)
+    return template
 
 
 def generate_link_prediction_prompt(query, documents, domain=None, in_context=True):
@@ -1012,7 +1206,7 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
         final_prompt = (
             SystemMessagePromptTemplate.from_template(system)
             + few_shot_prompt
-            + HumanMessagePromptTemplate.from_template(human_template)
+            + HumanMessagePromptTemplate.from_template(selection_output_format(human_template))
         )
 
         # logger.info(f"final_prompt={final_prompt}")
@@ -1043,7 +1237,7 @@ def generate_link_prediction_prompt(query, documents, domain=None, in_context=Tr
         """
         system = SELECTION_INSTRUCTIONS
         final_prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)]
+            [("system", system), ("human", selection_output_format(human_template))]
         )
 
     formatted_messages = final_prompt.format_messages(query=query, documents=documents)
@@ -1134,7 +1328,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
         final_prompt = (
             SystemMessagePromptTemplate.from_template(system)
             + few_shot_prompt
-            + HumanMessagePromptTemplate.from_template(human_template)
+            + HumanMessagePromptTemplate.from_template(selection_output_format(human_template))
         )
 
         # logger.info(f"final_prompt={final_prompt}")
@@ -1184,7 +1378,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
         system = SELECTION_INSTRUCTIONS
 
         final_prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", human_template)]
+            [("system", system), ("human", selection_output_format(human_template))]
         )
         #  print(f"template={template_.format_messages()}")
 
@@ -1231,6 +1425,64 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
 #     return max(belief_threshold, base_threshold / max_score)  # Adjust base_threshold similarly
 
 
+def accept_threshold():
+    """A candidate is accepted when its mean grade over the selection calls is at least this share of the best
+    grade given (CDE_ACCEPT_THRESHOLD, default 0.8)."""
+    try:
+        return float(os.getenv("CDE_ACCEPT_THRESHOLD", "0.8"))
+    except ValueError:
+        return 0.8
+
+
+def align_answers(results, documents):
+    """Answers the LLM wrote slightly differently from the candidate text (case, punctuation, or the name without
+    the "[code; under: parent]" part) are mapped to that candidate when exactly one candidate fits."""
+    norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
+    bare = lambda t: re.sub(r"\s*\[[^\]]*\]\s*$", "", str(t))  # noqa: E731
+    out = []
+    for res in results or []:
+        if isinstance(res, dict) and res.get("answer") not in documents:
+            a = norm(res.get("answer"))
+            fits = [d for d in documents if norm(d) == a] or [d for d in documents if norm(bare(d)) == a]
+            if len(fits) == 1:
+                res = {**res, "answer": fits[0]}
+        out.append(res)
+    return out
+
+
+def disambiguate_same_names(docs):
+    """Candidates with the same name (apart from case and punctuation) but different concepts, e.g. an ATC class
+    name at two levels ("ACE INHIBITORS, PLAIN" C09A and C09AA), were merged into one before the LLM saw them,
+    so the concept returned was arbitrary. Each such candidate is shown with its vocabulary code and its parent
+    in the vocabulary graph ("ACE INHIBITORS, PLAIN [ATC C09AA; under: ACE INHIBITORS, PLAIN]")."""
+    norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
+    groups = defaultdict(set)
+    for d in docs:
+        groups[norm(d.metadata.get("label"))].add(str(d.metadata.get("sid")))
+    shared = {k for k, ids in groups.items() if len(ids) > 1}
+    if not shared:
+        return docs
+    try:
+        from . import vocab_graph
+        graph = vocab_graph.get_graph()
+    except Exception:
+        graph = None
+    for d in docs:
+        if norm(d.metadata.get("label")) not in shared:
+            continue
+        parts = [f"{str(d.metadata.get('vocab', '')).upper()} {d.metadata.get('scode', '')}".strip()]
+        try:
+            cid = int(str(d.metadata.get("sid")).split(".")[0])
+            parents = graph.parents(cid) if graph is not None and cid in graph else []
+            if parents:
+                parts.append(f"under: {graph.name(parents[0])}")
+        except (TypeError, ValueError):
+            pass
+        d.metadata["display"] = f"{d.metadata.get('label')} [{'; '.join(p for p in parts if p)}]"
+    metrics.count("selection.same_name_disambiguated")
+    return docs
+
+
 def calculate_belief_scores(ranking_scores, base_threshold, exact_match_found):
     belief_scores = defaultdict(list)
     # logger.info(f"Ranking Scores")
@@ -1248,6 +1500,8 @@ def calculate_belief_scores(ranking_scores, base_threshold, exact_match_found):
         belief_scores[answer].append(score)
 
     # Calculate average score for each document and determine belief score
+    logger.info(f"selection raw scores (max {max(scores)}): "
+                f"{ {a: [int(x) for x in v] for a, v in belief_scores.items()} }")
     final_belief_scores = {}
     for answer, score_list in belief_scores.items():
         avg_score = sum(score_list) / len(score_list)
@@ -1306,17 +1560,13 @@ def get_llm_results_with_overlap(
                 ):
                     return results
                 elif isinstance(results, str):
-                    fixed_results = fix_json_quotes(results)
-                    if isinstance(fixed_results, list) and all(
-                        isinstance(item, dict) for item in fixed_results
-                    ):
+                    fixed_results = as_dict_list(fix_json_quotes(results))
+                    if fixed_results:
                         return fixed_results
                     else:
                         try:
-                            results = parse_json_output(results, llm_name)
-                            if isinstance(results, list) and all(
-                                isinstance(item, dict) for item in results
-                            ):
+                            results = as_dict_list(parse_json_output(results, llm_name))
+                            if results:
                                 return results
                             else:
                                 logger.info(("failed to parse results"))
@@ -1383,17 +1633,13 @@ def get_llm_results(
                 ):
                     return results
                 elif isinstance(results, str):
-                    fixed_results = fix_json_quotes(results)
-                    if isinstance(fixed_results, list) and all(
-                        isinstance(item, dict) for item in fixed_results
-                    ):
+                    fixed_results = as_dict_list(fix_json_quotes(results))
+                    if fixed_results:
                         return fixed_results
                     else:
                         try:
-                            results = parse_json_output(results, llm_name)
-                            if isinstance(results, list) and all(
-                                isinstance(item, dict) for item in results
-                            ):
+                            results = as_dict_list(parse_json_output(results, llm_name))
+                            if results:
                                 return results
                             else:
                                 logger.info(("failed to parse results"))
@@ -1562,13 +1808,15 @@ def pass_to_chat_llm_chain(
     query,
     top_candidates,
     n_prompts=1,
-    threshold=0.8,
+    threshold=None,
     llm_name="llama",
     domain=None,
     prompt_stage: int = 2,
     in_context=True,
 ):
     # print(f"llm reranking for query={query} and top_candidates={top_candidates}")
+    if threshold is None:
+        threshold = accept_threshold()
     relationship_scores = {
         "synonym": 10,
         "exact match": 10,
@@ -1605,6 +1853,7 @@ def pass_to_chat_llm_chain(
         except Exception as e:
             logger.info(f"Error loading LLM: {e}")
         # _, ranking_examples = load_mapping(MAPPING_FILE, None)
+        disambiguate_same_names(top_candidates)
         seen = set()
         documents = []
         exact_match_found_classification = False
@@ -1676,6 +1925,7 @@ def pass_to_chat_llm_chain(
             print(f"combined_scores={combined_scores}")
         exact_match_found = exact_match_found_rank and exact_match_found_classification
         print(f"exact_match_found={exact_match_found} in ranking={exact_match_found_rank} in classification={exact_match_found_classification}")
+        combined_scores = align_answers(combined_scores, documents)
         avg_belief_scores = calculate_belief_scores(
             combined_scores, threshold, exact_match_found=exact_match_found
         )

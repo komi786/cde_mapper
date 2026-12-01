@@ -55,3 +55,10 @@ tests/verify_bugfixes.py
 /docs
 /scripts
 /extras
+
+# example indexes built at run time (rebuilt from the examples)
+/example_selector/
+
+# study dictionaries and licensed vocabulary data: never commit
+/data/input/maastricht_study*
+/resources/vocab/
