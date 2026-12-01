@@ -45,8 +45,7 @@ def parallel_rows():
 
 
 def label_extra_candidates():
-    """Extra candidates from a second search with the original label (CDE_LABEL_EXTRA_CANDIDATES,
-    default 5; 0 = search with the decomposed term only)."""
+    """number of extra candidates from a search with the original label"""
     value = os.getenv("CDE_LABEL_EXTRA_CANDIDATES", "5").strip()
     try:
         n = int(value)
@@ -58,10 +57,7 @@ def label_extra_candidates():
 
 
 def joined_query(main_term, context, label):
-    """The main entity and its context joined in the order the label states them
-    ("systolic blood pressure" + ["lying"], label "BP syst lying" -> "systolic blood pressure lying").
-    A pre-coordinated concept (lying systolic blood pressure) is then found even when the label itself
-    is too noisy to find it. Parts not in the label keep their order after the main entity."""
+    """main entity and context joined in the order of the label"""
     parts = [str(main_term or "").strip().lower()] + [str(c).strip().lower() for c in (context or []) if str(c).strip()]
     if len(parts) < 2 or not parts[0]:
         return None
@@ -78,13 +74,7 @@ def joined_query(main_term, context, label):
 
 
 def panel_candidates(main_term, topk=10):
-    """Questionnaire items as candidates. A main entity written "instrument: item" ("sf-36: feeling tired") is
-    looked up inside the instrument: the instrument text is searched, hits that have items in the vocabulary graph
-    (LOINC Panel contains, or children in the hierarchy) give their items (one level of sub-panels included),
-    and the item text is searched
-    among those items only. Among all concepts, general ones (fatigue, feeling calm) outrank the long official
-    item name; among the instrument's own items the right one is found. Nothing is listed in code: instruments,
-    panels and items come from the vocabulary. Empty when the graph has no panel links."""
+    """items of a questionnaire as candidates, for main entities written 'instrument: item'"""
     instrument, sep, item = str(main_term or "").partition(":")
     if not sep or not instrument.strip() or not item.strip() or concept_collection() == "concept_mapping_1":
         return []
@@ -129,9 +119,7 @@ def panel_candidates(main_term, topk=10):
 
 
 def main_entity_candidates(main_term, label, retriever, domain, is_omop_data, topk, context=None):
-    """Candidates for the main entity: the decomposed term, plus up to CDE_LABEL_EXTRA_CANDIDATES new
-    ones each from a search with the original label (retrieval depends on wording, e.g. 'thiazide' vs
-    the label's own words) and with the main entity joined to its context (pre-coordinated concepts)."""
+    """candidates for the main entity from the term, the label and the joined query"""
     docs = list(retriever_docs(main_term, retriever, domain=domain, is_omop_data=is_omop_data, topk=topk))
     in_panel = panel_candidates(main_term, topk=5)  # "instrument: item" -> the instrument's own items first
     if in_panel:
@@ -156,8 +144,7 @@ def main_entity_candidates(main_term, label, retriever, domain, is_omop_data, to
 
 
 def review_llm():
-    """CDE_REVIEW_LLM: model that writes a short check of each finished row for the reviewer (Reasoning column),
-    e.g. litellm/gemma4-g1. Empty (default) = no check, no extra LLM call."""
+    """model used for the reviewer check (CDE_REVIEW_LLM), empty = no check"""
     return os.getenv("CDE_REVIEW_LLM", "").strip()
 
 
@@ -170,9 +157,7 @@ def _content_words(text):
 
 
 def context_covered_by(context, concept_name):
-    """Context terms the chosen main concept already states (all their words are in its name):
-    "lying" when "lying systolic blood pressure" was chosen, "serum" for "creatinine measurement, serum".
-    They are not mapped again as separate context concepts."""
+    """context terms already contained in the chosen main concept"""
     name = _content_words(concept_name)
     if not name:
         return []
@@ -180,10 +165,7 @@ def context_covered_by(context, concept_name):
 
 
 def category_context_query():
-    """Categories are also searched as "<variable label>: <category>" (CDE_CATEGORY_CONTEXT, default 1).
-    Questionnaire answers are often pre-coordinated with their question ("SF-36 ...: 2 (Very good)")
-    and are not found by the category alone; generic answers ("Yes") are found only by the category
-    alone, so both searches are made and their candidates combined."""
+    """category searched together with its variable label (CDE_CATEGORY_CONTEXT)"""
     return os.getenv("CDE_CATEGORY_CONTEXT", "1").strip() not in ("0", "false", "no")
 
 
@@ -229,15 +211,12 @@ _CONCEPT_SEARCH = None
 
 
 def concept_collection():
-    """The concept collection searched for candidates (CDE_CONCEPT_COLLECTION, default concept_mapping_2).
-    Set it to concept_mapping_1 for the old LangChain collection plus Athena API."""
+    """name of the concept collection (CDE_CONCEPT_COLLECTION)"""
     return os.getenv("CDE_CONCEPT_COLLECTION", "concept_mapping_2").strip()
 
 
 def _v2_filter(domain, topk):
-    """The domain filter of the old collection (vector_index.update_qdrant_search_filter), with its
-    payload keys renamed to concept_mapping_2's ("metadata.vocab" -> "vocab", "metadata.is_standard" ->
-    "standard"), so both collections search the same vocabularies per domain."""
+    """domain filter for concept_mapping_2"""
     from types import SimpleNamespace
     from qdrant_client.http import models as rest
     from .vector_index import filter_domain, update_qdrant_search_filter
@@ -268,17 +247,12 @@ def _v2_filter(domain, topk):
 
 
 def excluded_drug_classes():
-    """Concept classes left out of drug searches (CDE_EXCLUDE_DRUG_CLASSES, comma-separated, default "atc 5th";
-    empty = none). ATC 5th duplicates its RxNorm ingredient ("enalapril; oral, parenteral" vs "enalapril"):
-    ingredients map to RxNorm, drug classes to ATC levels 1-4. The ATC 5th name is a synonym of the ingredient
-    in collections built with CDE_ATC5_SYNONYMS (rag/concept_collection.py)."""
+    """concept classes left out of drug searches (CDE_EXCLUDE_DRUG_CLASSES)"""
     return [v.strip().lower() for v in os.getenv("CDE_EXCLUDE_DRUG_CLASSES", "atc 5th").split(",") if v.strip()]
 
 
 def project_vocabularies():
-    """Vocabularies of the project's own concepts, searched in every domain next to the standard ones
-    (CDE_PROJECT_VOCABS, comma-separated, default icare4cvd: concepts made for gaps in the standard
-    vocabularies, e.g. "follow-up 9 months")."""
+    """project vocabularies searched in every domain (CDE_PROJECT_VOCABS)"""
     return [v.strip().lower() for v in os.getenv("CDE_PROJECT_VOCABS", "icare4cvd").split(",") if v.strip()]
 
 
@@ -286,8 +260,7 @@ _UCUM = None
 
 
 def _unit_key(unit, case=False):
-    """Unit text as compared with UCUM codes: no spaces or [brackets], µ as u, ^ as *, a leading "x" before a
-    number dropped ("x10^9/L" -> "10*9/L", "mm[Hg]" -> "mmHg"); lower case unless case=True."""
+    """unit text normalised for comparison with UCUM codes"""
     u = str(unit or "").strip().replace("µ", "u").replace("μ", "u").replace("^", "*")
     u = re.sub(r"^[xX×]\s*(?=\d)", "", u)
     u = re.sub(r"[\s\[\]]", "", u)
@@ -314,10 +287,7 @@ def _ucum_codes(search):
 
 
 def ucum_lookup(unit, units):
-    """UCUM concepts whose code is the unit as written. UCUM codes are case-sensitive ("g" gram, "G" gauss;
-    "mU" milli-unit, "MU" mega-unit), dictionaries are not: a code with the same case wins; otherwise the
-    case-insensitive match, preferring lower-case codes (the common clinical units: g, s, h, mmol).
-    Annotated codes ("g{creat}", "%{HbA1c}") match only when the annotation is written too."""
+    """UCUM concepts for a unit, same case first"""
     exact, folded = _unit_key(unit, case=True), _unit_key(unit)
     if not folded:
         return []
@@ -332,9 +302,7 @@ _PREFIXES = None
 
 
 def unit_prefixes(units):
-    """Unit prefixes learned from the UCUM concepts themselves: when code A is code B with a prefix and
-    name A is name B with a prefix ("mg" milligram, "g" gram), that prefix pair counts once ("m" -> "milli").
-    A prefix is kept when one name wins most of its pairs."""
+    """unit prefixes (m = milli ...) learned from the UCUM concepts"""
     global _PREFIXES
     if _PREFIXES is None:
         from collections import Counter, defaultdict
@@ -357,10 +325,7 @@ def unit_prefixes(units):
 
 
 def expand_unit(unit, units):
-    """A unit written as prefix + atom over prefix + atom, spelled out with the names of UCUM's own atoms and
-    the prefixes learned from them (unit_prefixes)
-    ("mU/L" -> "milliunit per liter", "ng/dl" -> "nanogram per deciliter"), for units that are not themselves
-    a UCUM code. None when a part is not prefix + atom. The atom is matched with its case first."""
+    """spell out a unit, e.g. mU/L -> milliunit per liter"""
     atoms_case, atoms_fold = {}, {}
     for code, _, payload in units:
         if re.fullmatch(r"\[?[A-Za-z%]+\]?", code):
@@ -393,8 +358,7 @@ def expand_unit(unit, units):
 
 
 def _v2_docs(query, domain, topk):
-    """Candidates from concept_mapping_2 as LangChain Documents with the old metadata keys
-    (label, sid, scode, vocab, domain, concept_class, is_standard, has_answers, synonyms)."""
+    """candidates from concept_mapping_2 as LangChain documents"""
     global _CONCEPT_SEARCH
     from langchain_core.documents import Document
     from .concept_collection import ConceptSearch
@@ -482,8 +446,7 @@ def save_row(result):
 
 
 def row_timeout():
-    """Seconds one row may take (CDE_ROW_TIMEOUT, default 600; 0 = no limit). A row that takes longer
-    (e.g. a stuck LLM call or parser) gets an empty result and the run goes on."""
+    """seconds one row may take (CDE_ROW_TIMEOUT)"""
     try:
         return max(0, int(os.getenv("CDE_ROW_TIMEOUT", "600")))
     except ValueError:
@@ -491,12 +454,7 @@ def row_timeout():
 
 
 def run_rows(fn, items, workers, timeout, on_timeout):
-    """fn(item) for every item, `workers` at a time, results in input order.
-
-    Unlike ThreadPoolExecutor, a row that exceeds `timeout` seconds is given up: its result is
-    on_timeout(item), a fresh worker takes its place, and the stuck thread (a daemon) cannot keep the
-    run or the interpreter from finishing. Python cannot stop a running thread, so the stuck call
-    keeps running in the background until the process ends."""
+    """run fn on all items in parallel, a row over the timeout gets on_timeout(item)"""
     import queue
     n = len(items)
     results, started = [None] * n, [None] * n
@@ -938,8 +896,7 @@ def temp_process_query_details_db(
 
 
 def variable_metadata(query_obj, domain=None):
-    """The variable's metadata as one text for the selection step: label, domain, unit, categories,
-    visit and formula, so candidates are judged on the whole data element, not its name alone."""
+    """label, domain, unit, categories and visit of the variable as one text"""
     if query_obj is None:
         return None
     parts = [("label", getattr(query_obj, "original_label", None)), ("domain", domain or getattr(query_obj, "domain", None)),
@@ -954,8 +911,7 @@ def variable_metadata(query_obj, domain=None):
 def process_retrieved_docs(
     query, docs, llm_name=None, domain=None, belief_threshold=None, metadata=None
 ):
-    """Exact string match on the query first; otherwise the LLM ranks the candidates, seeing the
-    query plus the variable's metadata (unit, categories, label ...) when given."""
+    """exact match first, otherwise the LLM ranks the candidates"""
     # logger.info_docs(docs)
     if docs and len(docs) > 0:
         if matched_docs := exact_match_found(
@@ -1021,8 +977,7 @@ def cached_doc(match):
 
 
 def parallel_values():
-    """Values (categories, context terms, visits) of one variable mapped at the same time (CDE_PARALLEL_VALUES,
-    default 4; 1 = one after another)."""
+    """number of values of one variable mapped in parallel (CDE_PARALLEL_VALUES)"""
     try:
         return max(1, int(os.getenv("CDE_PARALLEL_VALUES", "4")))
     except ValueError:

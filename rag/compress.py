@@ -71,7 +71,7 @@ class CustomCompressionRetriever(ContextualCompressionRetriever):
         run_manager: AsyncCallbackManagerForRetrieverRun,
         **kwargs: Any,
     ) -> List[Document]:
-        """Asynchronously get documents relevant for a query and bypass compression if exact match is found."""
+        """async: documents for the query"""
         docs = await self.base_retriever.ainvoke(
             query, config={"callbacks": run_manager.get_child()}, **kwargs
         )
@@ -108,15 +108,7 @@ class CustomMergeRetriever(MergerRetriever):
         *,
         run_manager: CallbackManagerForRetrieverRun,
     ) -> List[Document]:
-        """
-        Get the relevant documents for a given query.
-
-        Args:
-            query: The query to search for.
-
-        Returns:
-            A list of relevant documents.
-        """
+        """documents for the query"""
 
         # Merge the results of the retrievers.
         merged_documents = self.merge_documents(query, run_manager)
@@ -129,15 +121,7 @@ class CustomMergeRetriever(MergerRetriever):
         *,
         run_manager: AsyncCallbackManagerForRetrieverRun,
     ) -> List[Document]:
-        """
-        Asynchronously get the relevant documents for a given query.
-
-        Args:
-            query: The query to search for.
-
-        Returns:
-            A list of relevant documents.
-        """
+        """async: documents for the query"""
 
         # Merge the results of the retrievers.
         merged_documents = await self.amerge_documents(query, run_manager)
@@ -147,15 +131,7 @@ class CustomMergeRetriever(MergerRetriever):
     def merge_documents(
         self, query: str, run_manager: CallbackManagerForRetrieverRun
     ) -> List[Document]:
-        """
-        Merge the results of the retrievers.
-
-        Args:
-            query: The query to search for.
-
-        Returns:
-            A list of merged documents.
-        """
+        """merge the results of the retrievers"""
 
         # Get the results of all retrievers.
         retriever_docs = [
@@ -196,15 +172,7 @@ class CustomMergeRetriever(MergerRetriever):
     async def amerge_documents(
         self, query: str, run_manager: AsyncCallbackManagerForRetrieverRun
     ) -> List[Document]:
-        """
-        Asynchronously merge the results of the retrievers.
-
-        Args:
-            query: The query to search for.
-
-        Returns:
-            A list of merged documents.
-        """
+        """async: merge the results of the retrievers"""
 
         # Get the results of all retrievers.
         retriever_docs = await asyncio.gather(

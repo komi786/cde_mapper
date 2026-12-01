@@ -627,7 +627,7 @@ def write_results_to_file(results, query, codes_set, f):
 
 
 def evaluate_metrics(correct_dict, mrr_sum, max_queries, recall_dict, precision_dict):
-    """Calculate and return evaluation metrics including MRR, Recall, Precision, and Accuracy at k = 1, 3, 5, 10."""
+    """MRR, recall, precision and accuracy at k = 1, 3, 5, 10"""
     mrr = mrr_sum / max_queries if max_queries > 0 else 0
     # recall = exact_founds / max_queries if max_queries > 0 else 0
 

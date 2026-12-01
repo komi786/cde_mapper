@@ -1,33 +1,4 @@
-"""Reliability-weighted consensus for choosing a concept from retrieved candidates.
-
-Replaces the plain average in ``llm_chain.calculate_belief_scores``, which divides every
-score by the best score of the query: when all candidates score 3/10 the best one still
-gets belief 1.0 and passes any threshold. It also keys votes by whatever text the LLM
-returned and treats two prompts of the same model as independent voters.
-
-How a decision is made
-1. Ground: every LLM answer is matched back to a retrieved candidate (same normalised
-   label, or near-identical with equal numbers). Answers that match nothing are counted
-   as hallucinations of that model.
-2. Ballot: each prompt run becomes a ballot of absolute scores in [0, 1] plus a
-   "none of these" option (NULL) scored ``1 - best score``, so a query whose candidates
-   are all poor puts its mass on NULL instead of on the least bad candidate.
-3. Model opinion: all ballots of one model (ranking and link-prediction prompts, several
-   samples with shuffled candidate order) are averaged into one distribution, so a model
-   asked five times cannot outvote two other models. Its weight is the log-odds of its
-   reliability, scaled by its self-consistency and its hallucination rate.
-4. Pool: model opinions and non-LLM signals (lexical similarity, retrieval score) are
-   combined with a weighted linear opinion pool. Signals cannot vote for NULL.
-5. Decide: ``confidence = P(top) - max(P(second), P(NULL))``.
-   reject  - NULL is at least as likely as the top candidate,
-   accept  - confidence >= accept_threshold and enough weighted models agree,
-   review  - everything else (route to a human).
-   ``calibrate_accept_threshold`` picks the threshold from gold data for a target precision.
-
-Reliability per model comes from gold labels (``estimate_reliability``: public benchmark
-datasets or human-reviewed mappings) or, without labels, from leave-one-out agreement
-with the other models (``estimate_reliability_unsupervised``).
-"""
+"""Consensus of several LLMs for choosing a concept (used only when CONSENSUS_LLMS is set)."""
 
 import json
 import math
@@ -105,8 +76,7 @@ class ConsensusResult:
 # ---------------------------------------------------------------- grounding
 
 def build_label_index(candidates: Sequence[Tuple[str, str]]) -> Dict[str, List[str]]:
-    """Map normalised label -> candidate keys. ``candidates`` is ``[(key, label), ...]``;
-    several keys may share a label (e.g. the same term in SNOMED and LOINC)."""
+    """label -> candidate keys"""
     index: Dict[str, List[str]] = {}
     for key, label in candidates:
         keys = index.setdefault(normalize_label(label), [])
@@ -294,10 +264,7 @@ def _model_top(ballots: Sequence[Ballot], keys: Sequence[str]) -> Dict[str, str]
 def estimate_reliability(
     records: Sequence[Tuple[Sequence[Ballot], Sequence[str]]], gold: Sequence[Set[str]]
 ) -> Dict[str, float]:
-    """Per-model accuracy (Laplace smoothed) against gold candidate keys.
-
-    ``records[i]`` is ``(ballots, keys)`` for query i and ``gold[i]`` its correct keys
-    (empty set: no candidate is correct, so NULL is the right answer)."""
+    """accuracy of each model against gold answers"""
     correct: Dict[str, int] = {}
     seen: Dict[str, int] = {}
     for (ballots, keys), gold_keys in zip(records, gold):
@@ -311,8 +278,7 @@ def estimate_reliability(
 def estimate_reliability_unsupervised(
     records: Sequence[Tuple[Sequence[Ballot], Sequence[str]]], iterations: int = 5
 ) -> Dict[str, float]:
-    """Reliability without labels: each model's agreement with the consensus of the
-    *other* models (leave-one-out), re-weighted for a few rounds. Needs >= 2 LLMs."""
+    """reliability of each model from its agreement with the others"""
     reliability: Dict[str, float] = {}
     for _ in range(iterations):
         agree: Dict[str, int] = {}
@@ -339,9 +305,7 @@ def calibrate_accept_threshold(
     target_precision: float = 0.95,
     min_agreement: float = DEFAULT_MIN_AGREEMENT,
 ) -> dict:
-    """Lowest confidence threshold whose auto-accepted mappings reach ``target_precision``
-    on gold data. Returns ``{"threshold", "precision", "coverage"}``; threshold is None
-    when no threshold reaches the target."""
+    """lowest threshold that reaches the target precision"""
     scored = sorted(
         (
             (r.confidence, bool(g) and r.top in g)

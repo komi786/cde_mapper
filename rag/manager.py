@@ -235,18 +235,7 @@ class LLMManager:
 
 
 def load_litellm_model(model_name: str):
-    """Chat model served by a LiteLLM proxy (OpenAI-compatible API), e.g. --llm_id litellm/qwen3.8-g2.
-
-    Configuration from the environment (or .env):
-      LITELLM_BASE_URL          proxy URL, e.g. https://<host>/v1   (required)
-      LITELLM_API_KEY           key for the proxy                    (required)
-      LITELLM_REASONING_EFFORT  optional, sent only when set (e.g. low / medium / xhigh;
-                                the accepted values depend on the model)
-      LITELLM_THINKING          on / off (default off). Off sends
-                                chat_template_kwargs.enable_thinking=false: thinking models
-                                (e.g. qwen3.8-g2) answer ~4x faster with short structured
-                                answers; models without thinking ignore it.
-    """
+    """chat model from the LiteLLM proxy (LITELLM_BASE_URL, LITELLM_API_KEY)"""
     load_dotenv()
     base_url = os.getenv("LITELLM_BASE_URL", "").strip()
     api_key = os.getenv("LITELLM_API_KEY", "").strip()
@@ -349,20 +338,7 @@ class ExampleSelectorManager:
         score_threshold=0.6,
         selector_path=None,
     ):
-        """
-        Retrieves or creates a singleton example selector based on a context key.
-
-        Args:
-            context_key (str): A unique key to identify the selector configuration.
-            examples (List[Dict[str, str]]): List of example dictionaries.
-            embedding (Embedding): The embedding object to use.
-            faiss_index (FAISS): The FAISS index object for vector storage and retrieval.
-            k (int): Number of nearest neighbors to consider.
-            score_threshold (float): Threshold for considering similarity scores.
-
-        Returns:
-            SemanticSimilarityExampleSelector: An initialized example selector.
-        """
+        """example selector for a context key, index saved on disk"""
         # with ExampleSelectorManager._lock:
         #     if context_key not in ExampleSelectorManager._selectors:
         #         try:

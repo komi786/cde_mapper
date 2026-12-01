@@ -1,13 +1,6 @@
-"""Fit per-LLM reliability and the accept threshold for consensus ranking.
+"""Fit model reliability and the accept threshold for consensus ranking.
 
-Reads the ballots logged by ``llm_chain.consensus_rank`` (``param.CONSENSUS_LOG_FILE``).
-
-With ``--gold`` (a ``cui||mention`` file, e.g. a public benchmark query file or reviewed
-mappings exported in the same format) reliability is each LLM's accuracy against gold,
-and the accept threshold is calibrated for ``--target_precision`` on a held-out half.
-Without gold, reliability is estimated from agreement between the LLMs.
-
-    python -m rag.fit_consensus --gold data/eval_datasets/original_bc5cdr-disease/test_queries.txt
+python -m rag.fit_consensus [--gold file]
 """
 
 import argparse

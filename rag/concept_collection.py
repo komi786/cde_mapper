@@ -1,26 +1,7 @@
-"""Concept collection v2: one Qdrant point per concept, for retrieval of standard concepts.
+"""Qdrant concept collection: one point per concept (SapBERT + BioLORD + lexical vectors).
 
-Built from the vocabulary graph (rag/vocab_graph.py, which is built from Athena + iCARE4CVD):
-
-    python -m rag.concept_collection --collection concept_mapping_2 [--limit N] [--recreate]
-
-Each point (id = concept_id) has three named vectors:
-  sapbert   multivector (MaxSim): SapBERT [CLS], 64 tokens, of the name and up to 10 synonyms
-  biolord   multivector (MaxSim): BioLORD-2023 mean pooling, 128 tokens, of the same texts
-  lexical   sparse: sum of the L2-normalised TF-IDF vectors (hashed character 3-5-grams) of all texts of the
-            concept, renormalised; it also includes LOINC related-names keyword lists
-A query embeds once per model and makes one query_points call: three prefetch branches fused server-side
-by reciprocal rank (k=61, which equals k=60 on 1-based ranks), hnsw_ef 512 with int8 rescoring.
-
-Texts: synonyms equal to the name apart from a trailing "(...)" tag, case or punctuation, and synonyms
-without any letter are dropped; synonyms that are keyword lists (four or more ";") are left out of the
-dense vectors but kept in the lexical vector; then at most 10 synonyms per concept.
-Concepts: standard and classification concepts of the mapping vocabularies; RxNorm and RxNorm Extension
-only their ingredients (drug classes come from ATC); CDISC included although it is non-standard in Athena
-(standard = "N" in the payload).
-Design and the tests behind each choice: docs/EMBEDDING_STORAGE_TEST.md.
-Embedding streams block by block to the server; resources/vocab/<collection>.progress lets an interrupted
-build resume. The lexical IDF table is saved as resources/vocab/<collection>_lexical.npz: queries must use it.
+build:  python -m rag.concept_collection --collection <name> [--limit N] [--recreate]
+update: python -m rag.concept_collection --collection <name> --only <ids>
 """
 
 import argparse
@@ -49,14 +30,14 @@ KEYWORD_LIST_SEMICOLONS = 4  # LOINC related-names keyword lists: many short ite
 
 
 def _name_key(text):
-    """Text for comparing a synonym with the name: trailing "(...)" tag removed, lowercase, letters and digits."""
+    """text key to compare a synonym with the name"""
     import re
     t = re.sub(r"\s*\([^()]*\)\s*$", "", str(text).lower())
     return re.sub(r"[^0-9a-z]", "", t)
 
 
 def concept_texts(name, synonyms):
-    """(dense texts, lexical-only texts) of one concept: the name first, then at most MAX_SYNONYMS synonyms."""
+    """texts of one concept: name, then synonyms"""
     import re
     key, seen, dense, lexical_only = _name_key(name), set(), [name], []
     for s in synonyms:
@@ -76,18 +57,12 @@ ATC5_SKIP = __import__("re").compile(r"\band\b|\bwith\b|combination|,|\(\d+[A-Z]
 
 
 def atc5_synonyms_enabled():
-    """CDE_ATC5_SYNONYMS (default on): the ATC 5th name becomes a synonym of its RxNorm ingredient, so labels
-    written with the ATC/INN name ("acetylsalicylic acid") reach the RxNorm ingredient ("aspirin") while drug
-    searches leave ATC 5th out (rag/retriever.py, CDE_EXCLUDE_DRUG_CLASSES)."""
+    """add ATC 5th names as synonyms of RxNorm ingredients (CDE_ATC5_SYNONYMS)"""
     return os.getenv("CDE_ATC5_SYNONYMS", "1").strip() not in ("0", "false", "no")
 
 
 def atc5_ingredient_synonyms(g):
-    """{RxNorm ingredient id: [ATC 5th name]} from the graph link; empty when the graph lacks it.
-    ATC name with the route suffix removed ("enalapril; oral, parenteral" -> "enalapril"); combination
-    ("ramipril and diuretics") and radiolabelled ("xenon (133Xe) gas") names skipped. Several linked
-    ingredients (enalapril + enalaprilat): only the one named like the ATC code. An ingredient keeps the
-    ATC name only if it is its single name different from its own (several = loose links, skipped)."""
+    """{RxNorm ingredient id: [ATC 5th name]} from the graph"""
     names = {}
     for atc in g.relations_sources(ATC5_LINK):
         c = g.concept(atc)
@@ -113,9 +88,7 @@ EXTRA_SYNONYMS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
 
 
 def extra_synonyms(path=EXTRA_SYNONYMS):
-    """{concept id: [synonym]} from the project's own synonym file (columns concept_id, synonym; other columns are
-    notes): search names a vocabulary lacks ("follow-up 12 months" for SNOMED "Follow-up 1 year"). Empty when the file
-    is absent. After editing the file, update the listed concepts with --only."""
+    """{concept id: [synonym]} from data/input/concept_synonyms.csv (optional)"""
     import csv
     out = {}
     if os.path.exists(path):
@@ -284,8 +257,7 @@ def _upload(qc, name, points):
 
 
 def build(name, limit=None, recreate=False, max_texts=500, block=4000):
-    """max_texts: texts per upload request (each text is two 768-d vectors); 500 stays under the 32 MB limit.
-    block: concepts embedded at a time."""
+    """embed all concepts and upload them to the collection"""
     from qdrant_client import models as m
     t0 = time.time()
     concepts = select_concepts()
@@ -345,8 +317,7 @@ def build(name, limit=None, recreate=False, max_texts=500, block=4000):
 
 
 def update_concepts(name, concept_ids):
-    """Re-embed and replace the given concepts in an existing collection (after a change of their name or
-    synonyms); uses the collection's fitted lexical table, touches no other point."""
+    """re-embed and replace only the given concepts"""
     from qdrant_client import models as m
     lex_path = os.path.join(VOCAB_DIR, f"{name}_lexical.npz")
     if not os.path.exists(lex_path):
@@ -382,7 +353,7 @@ DEPTH = 50
 
 
 class ConceptSearch:
-    """Fused search over the three vectors in one call; returns [(concept_id, payload, score)] best first."""
+    """search the collection, returns [(concept_id, payload, score)]"""
 
     def __init__(self, name, qc=None):
         self.name = name

@@ -10,8 +10,7 @@ from langchain_community.document_transformers.embeddings_redundant_filter impor
 def _get_embeddings_from_stateful_docs(
     embeddings: Embeddings, documents: Sequence[_DocumentWithState]
 ) -> List[List[float]]:
-    """Retrieve embeddings from documents using their state if available,
-    or compute them from the metadata 'label'."""
+    """embeddings of the documents"""
     
     # Check if the embeddings already exist in the document's state
     if len(documents) and "embedded_doc" in documents[0].state:
@@ -28,9 +27,7 @@ def _get_embeddings_from_stateful_docs(
     return embedded_documents
 
 class MyEmbeddingsFilter(EmbeddingsFilter):
-    """Custom EmbeddingsFilter class that inherits from EmbeddingsFilter
-    and updates the `compress_documents` function to remove state information.
-    """
+    """EmbeddingsFilter without state information"""
     # add caching to save of documents and query for time efficiency
 
     def compress_documents(
@@ -39,10 +36,7 @@ class MyEmbeddingsFilter(EmbeddingsFilter):
         query: str,
         callbacks: Optional[Callbacks] = None,
     ) -> Sequence[Document]:
-        """Filter documents based on similarity of their embeddings to the query.
-        This function updates the original `compress_documents` function by:
-        - Removing state information from the selected documents.
-        """
+        """filter documents by similarity to the query"""
         try:
             from langchain_community.document_transformers.embeddings_redundant_filter import (  # noqa: E501
                 

@@ -45,9 +45,7 @@ _fixing_parsers = {}
 
 
 def as_dict_list(results):
-    """A selection answer as a list of dicts. Some models (gemma4) answer with a JSON list of strings that each hold
-    one object, in JSON or Python form ("{'answer': 'Aspirin', 'score': '10'}"); those items are read as dicts too.
-    Returns None when an item is not an object."""
+    """selection answer as a list of dicts (also when the model returns dicts as strings)"""
     if isinstance(results, dict):
         results = [results]
     if not isinstance(results, list):
@@ -69,9 +67,7 @@ def as_dict_list(results):
 
 
 def parse_json_output(text, llm_name=LLM_ID):
-    """Parse an LLM's JSON answer: plain JSON, then local repair (json-repair: stray commas,
-    quotes, code fences ...), and only then the LLM fixer with the same model as the run.
-    Raises if nothing gives a JSON object or list."""
+    """parse the LLM json answer, repair it locally if needed, LLM fixer as last step"""
     if not isinstance(text, str):
         return text
     try:
@@ -217,8 +213,7 @@ def get_relevant_examples(
 
 
 def extract_ir(base_entity, associated_entities, active_model):
-    """Relation between the main concept and each context entity (one LLM call). Off by default:
-    the result is not used downstream; CDE_RELATIONS=1 turns it on."""
+    """relation between main concept and context terms (off unless CDE_RELATIONS=1)"""
     if os.getenv("CDE_RELATIONS", "0").strip() not in ("1", "true", "yes"):
         return None
     if (
@@ -481,9 +476,7 @@ def get_labels(query: List[QueryDecomposedModel]):
 
 
 def decomposition_text(text: str, name: str = None) -> str:
-    """One text format for the decomposition query and its few-shot example inputs:
-    lowercase (the unit keeps its case), no variable-name prefix, categories as labels (codes dropped), unit without
-    parentheses, ", key: value" spacing."""
+    """same text format for the query and the few-shot example inputs"""
     t = " ".join(str(text or "").split())
     if name and t.lower().startswith(str(name).lower() + ":"):
         t = t[len(str(name)) + 1:]
@@ -503,7 +496,7 @@ def decomposition_text(text: str, name: str = None) -> str:
 
 
 def source_spelling(value, *sources):
-    """`value` as it is written in the first source text that contains it (compared without case), else None."""
+    """value as it is written in the source text, ignoring case"""
     v = str(value or "").strip()
     for text in sources:
         m = re.search(re.escape(v), str(text or ""), flags=re.I) if v else None
@@ -513,8 +506,7 @@ def source_spelling(value, *sources):
 
 
 def apply_case(result, query):
-    """Case of a decomposition answer, decided here and not by the model: every text field lower case; the unit
-    as the dictionary row writes it (unit field, else the label), because its case carries meaning (mU = milliunit)."""
+    """lower case all text fields, keep the unit as written in the dictionary"""
     low = lambda v: v.strip().lower() if isinstance(v, str) else v
     for k in ("domain", "base_entity", "visit"):
         if k in result:
@@ -529,8 +521,7 @@ def apply_case(result, query):
 
 
 def decomposition_examples():
-    """(examples, selector key): the curated examples by variable kind (DECOMPOSITION_EXAMPLES)
-    when present, else the examples in MAPPING_FILE. Each source has its own saved example index."""
+    """few-shot examples for decomposition and the key of their index"""
     if DECOMPOSITION_EXAMPLES and os.path.exists(DECOMPOSITION_EXAMPLES):
         with open(DECOMPOSITION_EXAMPLES, encoding="utf-8") as f:
             data = json.load(f)
@@ -551,16 +542,13 @@ def _memory_answer(example):
 
 
 def _shares_word(text, answer):
-    """True when a word of 4+ letters of the answer starts like a word of the text (first 5 letters)."""
+    """true if the answer shares a word with the text"""
     words = {w[:5] for w in re.findall(r"[a-z]{4,}", str(text).lower())}
     return any(w[:5] in words for w in re.findall(r"[a-z]{4,}", str(answer).lower()))
 
 
 def memory_examples(query_text):
-    """Earlier mappings (MAPPING_FILE examples) of nearly the same variable, at most MEMORY_EXAMPLES.
-    They carry the vocabulary name a reviewer chose for a recurring item (an SF-36 question, a drug
-    class), which a small model cannot recall; unrelated variables get none. CDE_MEMORY_EXAMPLES=0
-    turns this off."""
+    """earlier mappings of nearly the same variable (max MEMORY_EXAMPLES)"""
     if os.getenv("CDE_MEMORY_EXAMPLES", "1").strip() in ("0", "false", "no"):
         return []
     mapping_for_domain, _, _ = load_mapping(MAPPING_FILE, "all")
@@ -583,8 +571,7 @@ def memory_examples(query_text):
 
 
 def _distinct_examples(examples, n):
-    """At most n examples, one per main entity: repeated variables (one per visit) would
-    otherwise fill every slot with the same pattern."""
+    """keep at most n examples, one per main entity"""
     out, seen = [], set()
     for e in examples:
         try:
@@ -607,8 +594,7 @@ _LOINC_PROPERTY = re.compile(r"\[(mass|moles)/volume\]", re.I)
 
 
 def align_property_with_unit(base_entity, unit):
-    """'cholesterol [moles/volume] ...' with unit mg/dl -> '[mass/volume]' (and the reverse).
-    Other properties, terms without a property or units of another kind are left as they are."""
+    """make the lab property agree with the unit (mass vs moles)"""
     if not isinstance(base_entity, str) or not isinstance(unit, str):
         return base_entity
     stated = "moles" if _MOLAR.search(unit) else "mass" if _MASS.search(unit) else None
@@ -627,8 +613,7 @@ _LIST_FIELD = re.compile(r'"(additional_entities|categories)"\s*:\s*(?:"(?:' + _
 
 
 def salvage_fields(text):
-    """The fields of a malformed JSON answer (e.g. an unclosed list), read one by one; None when
-    no main entity can be read."""
+    """read the fields of a broken json answer one by one"""
     if not isinstance(text, str):
         return None
     out = {"domain": None, "base_entity": None, "additional_entities": None, "categories": None,
@@ -647,10 +632,7 @@ def salvage_fields(text):
 
 
 def parse_decomposition(raw, model_name=LLM_ID):
-    """The decomposition JSON of an LLM answer. Valid JSON is used as is. Small models often leave a list
-    unclosed ('"categories": ["yes", "unit": null, "visit": "..."}'); a generic JSON repair then nests the
-    following keys inside the list and the visit or unit is lost. For such answers the fields read one by
-    one (salvage_fields) take precedence over the repaired structure."""
+    """decomposition json from the LLM answer, also when the json is broken"""
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, dict):
@@ -674,8 +656,7 @@ def parse_decomposition(raw, model_name=LLM_ID):
 
 
 def readable_decomposition(raw):
-    """True when an answer yields a main entity (a cut-off answer such as '{"domain": "observation", "'
-    does not)."""
+    """true if the answer has a main entity"""
     if not isinstance(raw, str):
         return False
     try:
@@ -980,7 +961,7 @@ _CHECK_PARTS = (("variable concept", "Variable Concept Name", "Variable Concept 
 
 
 def mapping_text(variable_object: Dict) -> str:
-    """The mapped concepts of one row as short lines ("unit concept: millimole per liter (ucum:mmol/l)")."""
+    """mapped concepts of one row as short lines"""
     lines = []
     for part, name_key, code_key in _CHECK_PARTS:
         name, code = variable_object.get(name_key), variable_object.get(code_key)
@@ -992,8 +973,7 @@ def mapping_text(variable_object: Dict) -> str:
 
 
 def evaluate_final_mapping(variable_object: Dict, llm_id: str = "llama3.1", source: str = None):
-    """A second opinion for the reviewer: the model compares each mapped concept with the variable as written in
-    the dictionary and names what looks wrong. The text goes to the Reasoning column only (never to the cache)."""
+    """second model checks the finished mapping, text goes to the Reasoning column"""
     active_model = LLMManager.get_instance(model=llm_id)
     human_template = """Task: review an automatic mapping of one data-dictionary variable to OMOP concepts.
 The mapping may be wrong: do not assume it is correct, and judge it only by what the variable states.
@@ -1132,9 +1112,7 @@ Respond only in the JSON format requested."""
 
 
 def selection_explanations():
-    """Whether the selection step asks for an explanation per candidate (CDE_SELECTION_EXPLANATION, default 0).
-    Without them each answer is ~5x shorter: the explanations were most of the output tokens of the two
-    selection calls, which took 95% of the LLM time. The grades and the two-stage design are unchanged."""
+    """whether the selection step asks for explanations (CDE_SELECTION_EXPLANATION)"""
     return os.getenv("CDE_SELECTION_EXPLANATION", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -1426,8 +1404,7 @@ def generate_ranking_prompt(query, domain=None, in_context=True, documents=None)
 
 
 def accept_threshold():
-    """A candidate is accepted when its mean grade over the selection calls is at least this share of the best
-    grade given (CDE_ACCEPT_THRESHOLD, default 0.8)."""
+    """share of the best grade a candidate needs to be accepted (CDE_ACCEPT_THRESHOLD)"""
     try:
         return float(os.getenv("CDE_ACCEPT_THRESHOLD", "0.8"))
     except ValueError:
@@ -1435,8 +1412,7 @@ def accept_threshold():
 
 
 def align_answers(results, documents):
-    """Answers the LLM wrote slightly differently from the candidate text (case, punctuation, or the name without
-    the "[code; under: parent]" part) are mapped to that candidate when exactly one candidate fits."""
+    """match LLM answers to the candidate text when written slightly differently"""
     norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
     bare = lambda t: re.sub(r"\s*\[[^\]]*\]\s*$", "", str(t))  # noqa: E731
     out = []
@@ -1451,10 +1427,7 @@ def align_answers(results, documents):
 
 
 def disambiguate_same_names(docs):
-    """Candidates with the same name (apart from case and punctuation) but different concepts, e.g. an ATC class
-    name at two levels ("ACE INHIBITORS, PLAIN" C09A and C09AA), were merged into one before the LLM saw them,
-    so the concept returned was arbitrary. Each such candidate is shown with its vocabulary code and its parent
-    in the vocabulary graph ("ACE INHIBITORS, PLAIN [ATC C09AA; under: ACE INHIBITORS, PLAIN]")."""
+    """candidates with the same name but different concepts get their code and parent added"""
     norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
     groups = defaultdict(set)
     for d in docs:
@@ -1721,14 +1694,7 @@ def consensus_rank(
     in_context=True,
     n_samples=CONSENSUS_SAMPLES,
 ):
-    """Re-rank candidates with several LLMs pooled by rag.consensus.
-
-    Each LLM sees the candidates ``n_samples`` times in a different seeded order, which
-    gives distinct samples at temperature 0 and cancels position bias. Returns
-    ``(docs, accepted)``: [] when the consensus rejects every candidate, otherwise the
-    candidates best first with consensus scores in ``doc.metadata``
-    (``consensus_decision == "review"`` marks a mapping a person should check).
-    """
+    """rank candidates with several LLMs (rag.consensus), returns (docs, accepted)"""
     key_docs = {}
     candidates = []
     for doc in top_candidates:

@@ -1,7 +1,6 @@
-"""Checks for rag/consensus.py and llm_chain.consensus_rank (no LLM, torch or Qdrant needed).
+"""Tests for rag/consensus.py (no LLM or Qdrant needed).
 
-Run: python tests/test_consensus.py [repo_path]  (repo_path defaults to this repo; all test files are
-written to a temporary folder, never into the repo)
+python tests/test_consensus.py
 """
 import importlib
 import json

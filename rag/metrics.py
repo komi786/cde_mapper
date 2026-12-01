@@ -1,16 +1,4 @@
-"""Run metrics: how many calls each pipeline step makes and how long they take.
-
-Measurement only; nothing here changes what the pipeline does.
-
-    from rag import metrics
-    with metrics.timed("vector.search"):
-        ...
-    metrics.count("cache.hit")
-    metrics.seen("cache.term", entity_text)   # total vs distinct (how much a memo would save)
-
-map_data() resets the metrics at the start of a run and writes a summary at the end
-(log + resources/logs/metrics_<timestamp>.json).
-"""
+"""Run metrics: number of calls and time per pipeline step."""
 
 import json
 import os

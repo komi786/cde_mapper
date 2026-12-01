@@ -6,10 +6,7 @@ from rapidfuzz import process, fuzz
 
 
 def best_string_match(query: str, candidates: list, threshold: float = 90.0, index: int = 1) -> Optional[tuple]:
-    """
-    Compare `query` to each string in `candidates`.
-    Returns (best_match, best_score) if score >= threshold, else None.
-    """
+    """best matching string above the threshold, else None"""
     if not query or not candidates:
         return None
     # Normalize candidates (optional, but can improve matching for your use case)
