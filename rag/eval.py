@@ -139,13 +139,7 @@ def evaluate_with_multiple_mappings(
     k_values=[1],
     model_name="llama",
 ):
-    """
-    ground truth is list of tuples with query and answers where each query can have multiple answers and each answer is the standard code from OMOP vocabulary
-    retrieved_results is list of dictionaries with query_text, standard_concept_id, additional_context_concept_ids, categorical_concept_ids
-
-    evaluate the accuracy to check if the retrieved results (combined from standard_concept_id, additional_context_concept_ids, categorical_concept_ids) are in the ground truth
-
-    """
+    """evaluate retrieved results against ground truth with several correct answers"""
     results = {
         k: {"accuracy": 0, "precision": 0, "recall": 0, "incorrect_matches": []}
         for k in k_values

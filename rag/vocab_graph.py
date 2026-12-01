@@ -1,25 +1,6 @@
-"""OMOP vocabulary graph for cde-mapper: concepts, English synonyms, hierarchy and answer lists.
+"""OMOP vocabulary graph: concepts, synonyms, hierarchy and answer lists in one .npz file.
 
-Stored as flat numpy arrays in one .npz (no pickle, no networkx):
-  ids                      sorted concept ids (int64); a concept's position is its row everywhere
-  vocab/domain/class/std   small integer codes + one table of distinct strings each
-  name, code               UTF-8 text in one byte array + offsets
-  synonyms                 per-concept range into a flat list of texts (CSR)
-  relations                per relationship: CSR (indptr over rows, target rows)
-Loading reads the arrays into memory once; lookups are a binary search plus slicing.
-Built from an Athena download plus the local iCARE4CVD vocabulary (derived from licensed
-vocabularies: never committed):
-
-    python -m rag.vocab_graph --athena <dir with CONCEPT.csv ...> --icare <cvd_vocab.csv> \
-        [--out resources/vocab/omop_graph.npz]
-
-Relationships kept (only what mapping one variable needs):
-  hierarchy      Is a / Subsumes
-  answers        Has Answer, Has precoord pair (question -> answers)
-Cross-vocabulary equivalences and Maps to are left out: they serve concept-to-concept comparison
-between studies (CohortVarLinker), not mapping a variable to one concept.
-At runtime the file is read from CDE_VOCAB_GRAPH (default resources/vocab/omop_graph.npz).
-answer_docs / rank_answers give the answer list of a mapped question for its categories.
+build: python -m rag.vocab_graph --athena <athena folder> [--icare <project vocabulary csv>] [--out file]
 """
 
 import argparse
@@ -221,7 +202,7 @@ class VocabGraph:
         return self.related(concept_id, "Subsumes")
 
     def panel_items(self, panel_id):
-        """Items of a questionnaire or panel (LOINC Panel contains); empty for graphs built without it."""
+        """items of a questionnaire or panel"""
         return self.related(panel_id, "Panel contains")
 
     def panels_of(self, item_id):

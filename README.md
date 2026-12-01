@@ -160,6 +160,8 @@ legacy index and to benchmark evaluation and are not used for mapping dictionari
 
 Mapping takes approximately 10–20 seconds per variable with the default settings.
 
+To compare or use a different model, set a different `--llm_id`; any model served by the LiteLLM endpoint can be used.
+
 ## Output format
 
 The output file contains the input columns followed by the mapping columns below. Concept codes are given as
@@ -181,7 +183,7 @@ Output for the example input (selected columns):
 | VARIABLELABEL | Variable concept | Categorical values | Unit | Visit | Domain |
 |---|---|---|---|---|---|
 | creatinine in serum | Creatinine [Mass/volume] in Serum or Plasma (`loinc:2160-0`) | | milligram per deciliter (`ucum:mg/dL`) | baseline time | measurement |
-| smoking status | tobacco smoking status (`loinc:72166-2`) | never \| former user \| current | | baseline time \| Follow-up 1 year | observation |
+| smoking status | tobacco smoking status (`loinc:72166-2`) | never smoker \| former smoker \| current smoker | | baseline time \| Follow-up 1 year | observation |
 | systolic blood pressure | systolic blood pressure (`loinc:8480-6`) | | millimeter mercury column (`ucum:mm[Hg]`) | baseline time \| Follow-up 1 year | measurement |
 | taking aspirin | aspirin (`rxnorm:1191`) | no \| yes | | baseline time | drug_exposure |
 | history of diabetes mellitus | diabetes mellitus (`snomed:73211009`) | no \| yes | | baseline time | condition_occurrence |

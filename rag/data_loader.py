@@ -60,7 +60,7 @@ def normalize_columns(columns) -> list:
 
 
 def read_dictionary_file(source_path: str) -> pd.DataFrame:
-    """Read a data dictionary from .xlsx/.xls or a delimited text file (",", ";" or tab; UTF-8 or cp1252)."""
+    """read a data dictionary (xlsx, xls, csv, tsv)"""
     if source_path.lower().endswith(EXCEL_EXTENSIONS):
         return pd.read_excel(source_path, header=0)
     last_error = None
@@ -82,11 +82,7 @@ def read_dictionary_file(source_path: str) -> pd.DataFrame:
 
 
 def parse_categorical(raw):
-    """Parse "code=label|code=label".
-
-    Returns (pairs, problem): pairs is a list of (code, label) or None, problem a reason string or None.
-    Any format problem drops all categories of the variable (the variable itself is still mapped).
-    """
+    """parse 'code=label|code=label', returns (pairs, problem)"""
     if raw is None or (not isinstance(raw, str) and pd.isna(raw)):
         return None, None
     text = str(raw).strip()
@@ -142,8 +138,7 @@ DATA_TYPES = {"date": ("datetime", "date", "time", "timestamp"),
 
 
 def normalize_data_type(vartype, has_categories=False, unit=None):
-    """VARTYPE as one of numeric, categorical, date, text (None when missing or unknown).
-    Listed categories make a variable categorical even when its codes are stored as integers."""
+    """VARTYPE as numeric, categorical, date or text"""
     t = str(vartype or "").strip().lower()
     if not t or t == "nan":
         return "categorical" if has_categories else None
@@ -154,16 +149,7 @@ def normalize_data_type(vartype, has_categories=False, unit=None):
 
 
 def custom_data_loader(source_path):
-    """
-    Loads and processes data from a CSV file. Checks if the file is already mapped based on specific columns.
-
-    Parameters:
-    - source_path (str): Path to the CSV file.
-
-    Returns:
-    - docs (list): List of processed QueryDecomposedModel objects if not mapped.
-    - is_mapped (bool): True if the file is already mapped, False otherwise.
-    """
+    """load a data dictionary, returns (queries, is_mapped)"""
     try:
         # Read the CSV file
         data = read_dictionary_file(source_path)

@@ -91,15 +91,7 @@ class QueryDecomposedModel(BaseModel):
 
 
 def sanitize_keys(input_dict):
-    """
-    Removes leading and trailing spaces from all keys in the input dictionary.
-
-    Args:
-        input_dict (dict): The dictionary with potentially unsanitized keys.
-
-    Returns:
-        dict: A new dictionary with sanitized keys.
-    """
+    """strip spaces from the keys of a dict"""
     if not isinstance(input_dict, dict):
         return input_dict
 

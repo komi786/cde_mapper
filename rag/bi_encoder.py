@@ -148,10 +148,7 @@ def combine_ent_synonyms(text: str) -> str:
 
 
 def process_synonyms(synonyms_text: str, entity: str) -> List[str]:
-    """
-    Processes the synonyms text to split by ';;' if it exists, otherwise returns the whole text as a single item list.
-    If synonyms_text is empty, returns an empty list.
-    """
+    """split synonyms on ';;'"""
     entity = entity.lower()
     if synonyms_text:
         if ";;" in synonyms_text:
@@ -209,14 +206,7 @@ class MedCPT_Embeddings(Embeddings):
     def __init__(
         self, model_id: str = "ncbi/MedCPT-Query-Encoder", device: str = None, **kwargs
     ):
-        """
-        Initializes the Custom embedding class by loading the specified transformer model.
-
-        Parameters:
-            model_id (str): The model identifier from Hugging Face's transformer models.
-            device (str, optional): The device to run the model on ("cuda" or "cpu").
-                                    Defaults to automatically choosing CUDA if available.
-        """
+        """load the model and tokenizer"""
         self.device = torch.device(
             device if device else get_device()
         )
@@ -276,9 +266,7 @@ class MedCPT_Embeddings(Embeddings):
 
 
 class SAPEmbeddings(Embeddings):
-    """
-    A class for creating embeddings using a specified transformer model based on Hugging Face's implementations.
-    cambridgeltl/SapBERT-from-PubMedBERT-fulltext or xlreator/biosyn-biobert-snomed"""
+    """SapBERT embeddings"""
 
     def __init__(
         self,
@@ -286,14 +274,7 @@ class SAPEmbeddings(Embeddings):
         device: str = None,
         **kwargs,
     ):
-        """
-        Initializes the Custom embedding class by loading the specified transformer model.
-
-        Parameters:
-            model_id (str): The model identifier from Hugging Face's transformer models.
-            device (str, optional): The device to run the model on ("cuda" or "cpu").
-                                    Defaults to automatically choosing CUDA if available.
-        """
+        """load the model and tokenizer"""
         self.device = get_device()
         self.model = AutoModel.from_pretrained(
             model_id,

@@ -398,7 +398,7 @@
                 },
                 {
                     "input": "Smoking  Aktiv=active   früher=former. Nie=never, data type: categorical,categorical values: Akitv=current smoker|früher=ex-smoker|Nie=never, visit: visit date",
-                    "output": "{\"domain\": \"observation\", \"base_entity\": \"tobacco smoking status\", \"additional_entities\": null, \"categories\": [\"current smoker\", \"ex-smoker\", \"never\"], \"unit\": null, \"visit\": null}"
+                    "output": "{\"domain\": \"observation\", \"base_entity\": \"tobacco smoking status\", \"additional_entities\": null, \"categories\": [\"current smoker\", \"ex-smoker\", \"never smoker\"], \"unit\": null, \"visit\": null}"
                 },
                 {
                     "input": "number of pack years, data type: numeric, visit: visit date",

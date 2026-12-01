@@ -785,13 +785,7 @@ def split_pipe_values(value):
 
 
 def add_result_to_training_data(data: list, training_data_file: str, domain: str = "all"):
-    """Append mappings judged correct as few-shot examples for query decomposition.
-
-    Each item in ``data`` is ``{"input": QueryDecomposedModel, "output": result dict}``.
-    New examples are kept apart from the curated ones (``example_output_new`` or a
-    top-level ``<domain>_new`` list) so self-labelled results are not used for
-    prompting until they have been reviewed and promoted.
-    """
+    """append accepted mappings as few-shot examples"""
     if not data:
         return
     new_examples = []
@@ -1308,9 +1302,7 @@ def remove_duplicates(values):
 
 
 def combine_if_different(list_1, list_2, separator="|") -> str:
-    """
-    Combines two lists with a separator if they are different. Returns a concatenated string if different, else a single value.
-    """
+    """join two lists if they differ"""
     joined_1 = join_or_single(list_1)
     joined_2 = join_or_single(list_2)
 
@@ -1342,7 +1334,7 @@ def join_or_single(items, seperator="|") -> str:
 
 
 def _join_visits(matches, field):
-    """One value per visit concept (duplicates removed), "|"-joined; a single visit stays as it is."""
+    """visit concepts joined by '|', duplicates removed"""
     values = list(dict.fromkeys(getattr(m, field) for m in (matches or []) if getattr(m, field, None) is not None))
     if not values:
         return None
@@ -1350,26 +1342,7 @@ def _join_visits(matches, field):
 
 
 def create_processed_result(result_object: ProcessedResultsModel = None) -> dict:
-    """
-    Processes the input query and maps it to standardized concepts, returning the processed result.
-
-    Parameters:
-    -----------
-    result_object : ProcessedResultsModel
-        A dictionary containing processed documents with information like standard labels, codes, and concept IDs.
-
-    Returns:
-    --------
-    dict
-        A dictionary containing the processed result, including:
-        - 'query_text': The original query.
-        - 'revised_query': The revised version of the query.
-        - 'domain': The domain of the query.
-        - 'label': The combined standard label for the query.
-        - 'code': The combined standard codes.
-        - 'omop_id': The combined concept IDs.
-        - 'additional_context', 'categorical_values', 'unit': Processed values, status, and unit information.
-    """
+    """build the output row from the mapped result"""
     
     try:
         if result_object is None:
@@ -1526,10 +1499,7 @@ def format_categorical_values(
 
 
 def process_synonyms(synonyms_text: str) -> List[str]:
-    """
-    Processes the synonyms text to split by ';;' if it exists, otherwise returns the whole text as a single item list.
-    If synonyms_text is empty, returns an empty list.
-    """
+    """split synonyms on ';;'"""
     if synonyms_text:
         if ";;" in synonyms_text:
             return synonyms_text.split(";;")
@@ -1634,10 +1604,7 @@ def pretty_print_docs(docs) -> None:
 # Evaluating variable: {'VARIABLE NAME': 'date_of_visit', 'VARIABLE LABEL': 'date of patient visit', 'Categorical Values Concept Code': None, 'Categorical Values Concept Name': None, 'Categorical Values OMOP ID': None, 'Variable Concept Code': 'snomed:406543005', 'Variable Concept Name': 'date of visit', 'Variable OMOP ID': '4231970', 'Additional Context Concept Name': None, 'Additional Context Concept Code': None, 'Additional Context OMOP ID': None, 'Primary to Secondary Context Relationship': None, 'Unit Concept Name': None, 'Unit Concept Code': None, 'Unit OMOP ID': None, 'Domain': 'visit_occurrence', 'Visit Concept Name': None, 'Visit Concept Code': None, 'Visit OMOP ID': None}
 
 def convert_row_to_entities(row: dict) -> List[Dict[str, any]]:
-    """
-    Convert a row of variable data into a list of entities.
-    Each entity is represented as a dictionary with keys 'label' and 'code'.
-    """
+    """row of a mapped dictionary as a list of entities (label, code)"""
     print(f"Converting variable to db entries: {row}")
     result_rows = []
     # make all keys small case
@@ -1933,7 +1900,7 @@ OUTPUT_PARTS = ("Categorical Values", "Variable", "Additional Context", "Unit", 
 
 
 def output_id_text(value):
-    """OMOP id(s) as written in the output: whole numbers ("8840.0" -> "8840"), several joined by "|"; None if empty."""
+    """OMOP ids as whole numbers, joined by '|'"""
     if value is None or (isinstance(value, float) and value != value):
         return None
     text = str(value).strip()
@@ -1947,9 +1914,7 @@ def output_id_text(value):
 
 
 def output_code_text(code, ids, graph=None):
-    """Concept code(s) as "vocabulary:code" with the code spelled as in the vocabulary graph (UCUM is case-sensitive:
-    "ucum:mg/dl" -> "ucum:mg/dL"), matched to the OMOP ids by position. The vocabulary prefix is kept; a code whose
-    id is missing from the graph, or a list whose length differs from the ids, is kept as it is."""
+    """concept codes as vocabulary:code, spelled as in the vocabulary"""
     if not isinstance(code, str) or not code.strip() or not ids or graph is None:
         return code
     codes, id_list = code.split("|"), str(ids).split("|")
@@ -1967,8 +1932,7 @@ def output_code_text(code, ids, graph=None):
 
 
 def canonical_output_columns(columns, graph=None):
-    """In place: OMOP id columns as whole numbers and code columns in the vocabulary's spelling (see above).
-    The graph is loaded once when not given; without one, only the ids are normalised."""
+    """fix id and code columns of the output in place"""
     if graph is None:
         try:
             from .vocab_graph import get_graph
@@ -1985,27 +1949,7 @@ def canonical_output_columns(columns, graph=None):
 
 
 def append_results_to_csv(input_file, results, logger:any, output_file_path=None, llm_id: str = "") -> pd.DataFrame:
-    """
-    Reads the input CSV file, uses the number of rows according to `results` length, appends new columns,
-    and saves it with a new name with the suffix '_mapped.csv'. If 'visits' column exists in the original file,
-    visit-related info is extracted from 'Additional Context' and new standardized visit columns are created.
-
-    Additionally, prevents duplication of variable information in the Additional Context columns.
-
-    Parameters:
-    -----------
-    input_file : str
-        The path to the input CSV file.
-    results : list of dict
-        A list of dictionaries containing processed data. Each dictionary corresponds to a row.
-    output_suffix : str, optional
-        The suffix to append to the output CSV file name. Default is '_mapped.csv'.
-
-    Returns:
-    --------
-    pd.DataFrame
-        The updated DataFrame.
-    """
+    """add the mapping columns to the input dictionary and save it as <input>_mapped.csv"""
 
     output_suffix = f"_{llm_id}_mapped.csv"
     df = pd.read_csv(input_file)
@@ -2121,15 +2065,7 @@ def append_results_to_csv(input_file, results, logger:any, output_file_path=None
     return df
 
 def save_results_for_eval(queries, results, output_file_path: str) -> None:
-    """
-    Write results for public benchmark datasets (.txt/.tsv/.csv mention files) in the
-    format read by evaluation/eval_metrics.py::convert_to_eval_format:
-    ``query<TAB>label<TAB>domain<TAB>code`` with the concept sid (CUI or OMOP id) as code,
-    or ``query<TAB>No results found``.
-
-    ``queries`` are the ``(id, QueryDecomposedModel)`` tuples from ``load_data`` and
-    ``results`` the list returned by ``map_data`` (one result per query, same order).
-    """
+    """write results of benchmark datasets in the evaluation format"""
     if len(queries) != len(results):
         raise ValueError(
             f"Got {len(results)} results for {len(queries)} queries; cannot align them."

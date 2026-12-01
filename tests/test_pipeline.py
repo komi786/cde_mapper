@@ -1,7 +1,6 @@
-"""Exercise bug fixes B1-B10 without torch/Qdrant/LLM access (heavy modules are stubbed).
+"""Pipeline tests (no LLM or Qdrant needed).
 
-Run: python tests/test_pipeline.py [repo_path]  (repo_path defaults to this repo; all test files are
-written to a temporary folder, never into the repo)
+python tests/test_pipeline.py
 """
 import importlib
 import importlib.util

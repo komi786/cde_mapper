@@ -1,6 +1,6 @@
-"""Checks for rag/consensus.py and llm_chain.consensus_rank (no LLM, torch or Qdrant needed).
+"""Tests for rag/consensus.py (no LLM or Qdrant needed).
 
-Run from an empty working directory: python test_consensus.py <repo_path>
+python tests/test_consensus.py
 """
 import importlib
 import json
@@ -8,7 +8,10 @@ import os
 import sys
 import types
 
-REPO = sys.argv[1]
+import tempfile
+
+REPO = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+os.chdir(tempfile.mkdtemp(prefix="cde_test_"))  # test files (dict.csv, seed.db, data/input/...) never touch the repo
 os.makedirs("resources/logs", exist_ok=True)
 failures = []
 
