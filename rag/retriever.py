@@ -77,11 +77,66 @@ def joined_query(main_term, context, label):
     return " ".join(p for _, p in sorted(enumerate(parts), key=position))
 
 
+def panel_candidates(main_term, topk=10):
+    """Questionnaire items as candidates. A main entity written "instrument: item" ("sf-36: feeling tired") is
+    looked up inside the instrument: the instrument text is searched, hits that have items in the vocabulary graph
+    (LOINC Panel contains, or children in the hierarchy) give their items (one level of sub-panels included),
+    and the item text is searched
+    among those items only. Among all concepts, general ones (fatigue, feeling calm) outrank the long official
+    item name; among the instrument's own items the right one is found. Nothing is listed in code: instruments,
+    panels and items come from the vocabulary. Empty when the graph has no panel links."""
+    instrument, sep, item = str(main_term or "").partition(":")
+    if not sep or not instrument.strip() or not item.strip() or concept_collection() == "concept_mapping_1":
+        return []
+    try:
+        graph = vocab_graph.get_graph()
+        if "Panel contains" not in graph.relationships:
+            return []
+        from qdrant_client.http import models as rest
+        global _CONCEPT_SEARCH
+        if _CONCEPT_SEARCH is None:
+            from .concept_collection import ConceptSearch
+            _CONCEPT_SEARCH = ConceptSearch(concept_collection())
+        with _RETRIEVER_LOCK:
+            hits = _CONCEPT_SEARCH.ranked(instrument.strip(), k=20)
+        from rapidfuzz import fuzz
+        items = []
+        for cid, payload, _ in hits:
+            # only a hit that names the instrument ("sf-36" in "MOS SF-36 (...)"): a label with a colon that is not
+            # "instrument: item" would otherwise search the items of unrelated concepts
+            if fuzz.partial_ratio(instrument.strip().lower(), str(payload.get("name", "")).lower()) < 90:
+                continue
+            # an instrument's items: its panel items (LOINC) or, where items hang under it in the hierarchy
+            # (e.g. OMOP Extension SF-36 items "Is a" the SF-36 concept), its children
+            members = (graph.panel_items(cid) or graph.children(cid)) if cid in graph else []
+            for m in members:
+                items.append(m)
+                items.extend(graph.panel_items(m) or graph.children(m))  # sub-panel or scale
+            if len(set(items)) > 2000:
+                break
+        items = list(dict.fromkeys(items))
+        if not items:
+            return []
+        with _RETRIEVER_LOCK:
+            found = _CONCEPT_SEARCH.ranked(item.strip(), k=topk,
+                                           query_filter=rest.Filter(must=[rest.HasIdCondition(has_id=items)]))
+        metrics.count("retrieval.panel_items", len(found))
+        logger.info(f"panel search {instrument.strip()!r}: {len(items)} items, best {[p.get('name') for _, p, _ in found[:3]]}")
+        return [_doc_from_hit(cid, p, score) for cid, p, score in found]
+    except Exception as e:
+        logger.info(f"panel search skipped: {e}")
+        return []
+
+
 def main_entity_candidates(main_term, label, retriever, domain, is_omop_data, topk, context=None):
     """Candidates for the main entity: the decomposed term, plus up to CDE_LABEL_EXTRA_CANDIDATES new
     ones each from a search with the original label (retrieval depends on wording, e.g. 'thiazide' vs
     the label's own words) and with the main entity joined to its context (pre-coordinated concepts)."""
     docs = list(retriever_docs(main_term, retriever, domain=domain, is_omop_data=is_omop_data, topk=topk))
+    in_panel = panel_candidates(main_term, topk=5)  # "instrument: item" -> the instrument's own items first
+    if in_panel:
+        ids = {d.metadata.get("sid") for d in in_panel}
+        docs = in_panel + [d for d in docs if d.metadata.get("sid") not in ids]
     extra_n = label_extra_candidates()
     if not extra_n:
         return docs
@@ -98,6 +153,12 @@ def main_entity_candidates(main_term, label, retriever, domain, is_omop_data, to
         metrics.count(f"retrieval.{name}_extra_candidates", len(extra))
         docs += extra
     return docs
+
+
+def review_llm():
+    """CDE_REVIEW_LLM: model that writes a short check of each finished row for the reviewer (Reasoning column),
+    e.g. litellm/gemma4-g1. Empty (default) = no check, no extra LLM call."""
+    return os.getenv("CDE_REVIEW_LLM", "").strip()
 
 
 _STOP = {"of", "in", "the", "a", "an", "and", "or", "for", "with", "to", "by", "at", "on", "from"}
@@ -179,7 +240,7 @@ def _v2_filter(domain, topk):
     "standard"), so both collections search the same vocabularies per domain."""
     from types import SimpleNamespace
     from qdrant_client.http import models as rest
-    from .vector_index import update_qdrant_search_filter
+    from .vector_index import filter_domain, update_qdrant_search_filter
 
     flt = update_qdrant_search_filter(SimpleNamespace(search_kwargs={}), domain=domain, topk=topk).search_kwargs.get("filter")
 
@@ -189,10 +250,36 @@ def _v2_filter(domain, topk):
                                   for part in ("must", "should", "must_not")})
         if isinstance(c, rest.FieldCondition):
             key = c.key.removeprefix("metadata.")
-            return c.model_copy(update={"key": "standard" if key == "is_standard" else key})
+            c = c.model_copy(update={"key": "standard" if key == "is_standard" else key})
+            if key == "vocab" and local and c.match is not None:  # the project vocabulary in every domain
+                allowed = list(getattr(c.match, "any", None) or [getattr(c.match, "value", None)])
+                c = c.model_copy(update={"match": rest.MatchAny(any=[v for v in allowed if v] + local)})
+            return c
         return c
 
-    return rename(flt) if flt is not None else None
+    local = project_vocabularies()
+    flt = rename(flt) if flt is not None else None
+    excluded = excluded_drug_classes()
+    if excluded and filter_domain(domain) == "drug":
+        drop = [rest.FieldCondition(key="concept_class", match=rest.MatchAny(any=excluded))]
+        flt = (flt.model_copy(update={"must_not": list(flt.must_not or []) + drop}) if flt is not None
+               else rest.Filter(must_not=drop))
+    return flt
+
+
+def excluded_drug_classes():
+    """Concept classes left out of drug searches (CDE_EXCLUDE_DRUG_CLASSES, comma-separated, default "atc 5th";
+    empty = none). ATC 5th duplicates its RxNorm ingredient ("enalapril; oral, parenteral" vs "enalapril"):
+    ingredients map to RxNorm, drug classes to ATC levels 1-4. The ATC 5th name is a synonym of the ingredient
+    in collections built with CDE_ATC5_SYNONYMS (rag/concept_collection.py)."""
+    return [v.strip().lower() for v in os.getenv("CDE_EXCLUDE_DRUG_CLASSES", "atc 5th").split(",") if v.strip()]
+
+
+def project_vocabularies():
+    """Vocabularies of the project's own concepts, searched in every domain next to the standard ones
+    (CDE_PROJECT_VOCABS, comma-separated, default icare4cvd: concepts made for gaps in the standard
+    vocabularies, e.g. "follow-up 9 months")."""
+    return [v.strip().lower() for v in os.getenv("CDE_PROJECT_VOCABS", "icare4cvd").split(",") if v.strip()]
 
 
 _UCUM = None
@@ -202,7 +289,7 @@ def _unit_key(unit, case=False):
     """Unit text as compared with UCUM codes: no spaces or [brackets], µ as u, ^ as *, a leading "x" before a
     number dropped ("x10^9/L" -> "10*9/L", "mm[Hg]" -> "mmHg"); lower case unless case=True."""
     u = str(unit or "").strip().replace("µ", "u").replace("μ", "u").replace("^", "*")
-    u = re.sub(r"^[x×]\s*(?=\d)", "", u)
+    u = re.sub(r"^[xX×]\s*(?=\d)", "", u)
     u = re.sub(r"[\s\[\]]", "", u)
     return u if case else u.lower()
 
@@ -324,12 +411,17 @@ def _v2_docs(query, domain, topk):
             by_code = _CONCEPT_SEARCH.ranked(expanded, k=5, query_filter=_v2_filter(domain, topk))[:2]
         seen = {cid for cid, _, _ in by_code}
         hits = by_code + [h for h in hits if h[0] not in seen]
-    return [Document(page_content=p.get("name", ""), metadata={
+    return [_doc_from_hit(cid, p, score) for cid, p, score in hits]
+
+
+def _doc_from_hit(cid, p, score):
+    """A concept_mapping_2 hit as a LangChain Document with the metadata keys the pipeline uses."""
+    from langchain_core.documents import Document
+    return Document(page_content=p.get("name", ""), metadata={
         "label": p.get("name", ""), "sid": cid, "scode": p.get("code", ""), "vocab": p.get("vocab", ""),
         "domain": p.get("domain", ""), "concept_class": p.get("concept_class", ""),
         "is_standard": p.get("standard", ""), "has_answers": "yes" if p.get("has_answers") else "",
         "answer_of": "", "synonyms": ";;".join(p.get("synonyms") or []), "rrf_score": score})
-        for cid, p, score in hits]
 
 
 def retriever_docs(query, retriever, domain="all", is_omop_data=False, topk=10):
@@ -481,9 +573,19 @@ def map_data(
                     datamanager=(row_db := DataManager(DB_FILE)),
                 )
             if query_result and decomposed_query_object:
-                query_result = perform_mapping_eval_for_variable(
-                    var_=query_result, llm_id=llm_name
-                )
+                # LLM self-check switched off: its verdict was not reliable and it cost one LLM call per
+                # row. Mappings are checked by a reviewer in the output's REVIEW column instead.
+                # query_result = perform_mapping_eval_for_variable(
+                #     var_=query_result, llm_id=llm_name
+                # )
+                # Optional second opinion for the reviewer from another model (CDE_REVIEW_LLM, e.g.
+                # litellm/gemma4-g1): its text goes to the Reasoning column, never to the cache.
+                if review_llm():
+                    try:
+                        query_result = perform_mapping_eval_for_variable(
+                            var_=query_result, llm_id=review_llm(), source=getattr(query_obj, "full_query", None))
+                    except Exception as e:
+                        logger.info(f"review LLM skipped for this row: {e}")
                 query_result["variable label"] = decomposed_query_object.base_entity
                 query_result["variable name"] = decomposed_query_object.name
                 query_result["categorical"] = "|".join(decomposed_query_object.categories) if decomposed_query_object.categories else None
@@ -495,8 +597,10 @@ def map_data(
                 # they claimed and spread through the cache. Only reviewed mappings may become
                 # knowledge (review workflow). Candidate few-shot examples still go to the
                 # separate *_new list, which is never used for prompting until reviewed.
-                if custom_data and query_result["prediction"].strip().lower() == "correct":
-                    example = {"input": query_obj, "output": query_result}
+                # Switched off with the self-check: candidate examples will come from reviewed rows
+                # (REVIEW = accept / corrected) instead of the LLM's own verdict.
+                # if custom_data and query_result["prediction"].strip().lower() == "correct":
+                #     example = {"input": query_obj, "output": query_result}
                 logger.info(f"Query result after processing: {query_result}")
             else:
                 logger.info(f"No mapping produced for item: {item}")
@@ -660,6 +764,15 @@ def temp_process_query_details_db(
             # first check if the base_entity is in the RESERVOIR
             main_term = base_entity
             base_entity_in_db = find_entity_in_db(base_entity, db)
+            cached_main = None
+            if base_entity_in_db and llm_query_obj.additional_entities:
+                # the variable states context ("history of" + CABG): a pre-coordinated concept may fit better than
+                # the cached plain concept, so the cached one is a candidate next to the search, not the answer
+                logger.info(f"cached main concept {base_entity_in_db[0].label!r} ranked with the search (context: "
+                            f"{llm_query_obj.additional_entities})")
+                metrics.count("cache.main_ranked_with_context")
+                cached_main = cached_doc(base_entity_in_db[0])
+                base_entity_in_db = []
             if len(base_entity_in_db) > 0:
                 variable_label_matches = base_entity_in_db
                 print("found base entity in RESERVOIR")
@@ -670,17 +783,21 @@ def temp_process_query_details_db(
                     main_term = (
                         llm_query_obj.base_entity if llm_query_obj else base_entity
                     )
+                    candidates = main_entity_candidates(
+                        main_term,
+                        original_query_obj.original_label,
+                        retriever_cache,
+                        domain=llm_query_obj.domain,
+                        is_omop_data=is_omop_data,
+                        topk=topk,
+                        context=llm_query_obj.additional_entities,
+                    )
+                    if cached_main is not None:
+                        candidates = [cached_main] + [d for d in candidates
+                                                      if d.metadata.get("sid") != cached_main.metadata["sid"]]
                     variable_label_matches, _ = process_retrieved_docs(
                         main_term,
-                        main_entity_candidates(
-                            main_term,
-                            original_query_obj.original_label,
-                            retriever_cache,
-                            domain=llm_query_obj.domain,
-                            is_omop_data=is_omop_data,
-                            topk=topk,
-                            context=llm_query_obj.additional_entities,
-                        ),
+                        candidates,
                         llm_name,
                         llm_query_obj.domain,
                         metadata=variable_metadata(original_query_obj, llm_query_obj.domain),
@@ -835,7 +952,7 @@ def variable_metadata(query_obj, domain=None):
 
 
 def process_retrieved_docs(
-    query, docs, llm_name=None, domain=None, belief_threshold=0.8, metadata=None
+    query, docs, llm_name=None, domain=None, belief_threshold=None, metadata=None
 ):
     """Exact string match on the query first; otherwise the LLM ranks the candidates, seeing the
     query plus the variable's metadata (unit, categories, label ...) when given."""
@@ -886,6 +1003,32 @@ def process_context(context, retriever, llm, domain=None, topk=10):
     return []
 
 
+def same_name(term, concept_name):
+    """The concept has the term's name, apart from case, punctuation and near-identical spelling."""
+    from rapidfuzz import fuzz
+    norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
+    return fuzz.ratio(norm(term), norm(concept_name)) >= 92
+
+
+def cached_doc(match):
+    """A cached concept (RetrieverResultsModel) as a retrieval candidate."""
+    from langchain_core.documents import Document
+    vocab, _, code = str(match.code or "").partition(":")
+    return Document(page_content=match.label, metadata={
+        "label": match.label, "sid": match.omop_id, "scode": code or match.code, "vocab": vocab,
+        "domain": match.domain or "", "concept_class": "", "is_standard": "S", "has_answers": "",
+        "answer_of": "", "synonyms": ""})
+
+
+def parallel_values():
+    """Values (categories, context terms, visits) of one variable mapped at the same time (CDE_PARALLEL_VALUES,
+    default 4; 1 = one after another)."""
+    try:
+        return max(1, int(os.getenv("CDE_PARALLEL_VALUES", "4")))
+    except ValueError:
+        return 4
+
+
 def process_values_db(
     main_term,
     values,
@@ -910,118 +1053,94 @@ def process_values_db(
     if answers:
         logger.info(f"answer list of variable concept {variable_ids}: {len(answers)} answers")
     with_context = is_category and bool(variable_label) and category_context_query()
+    NA = lambda: [RetrieverResultsModel(label="na", code="na", omop_id="na", vocab=None)]  # noqa: E731
+
+    # 1. cache and answer list, in this thread (the row's sqlite connection may only be used by its own thread)
+    found, pending = {}, []
     for q_value in values:
-        # q_value = str(q_value).strip().lower()
-        if q_value:
-            result = find_entity_in_db(q_value, db)
-            if len(result) > 0:
-                logger.info(f"found value in RESERVOIR={q_value} = {result}")
-                all_values[q_value] = result
-            else:
-                ranked_answers = vocab_graph.rank_answers(q_value, answers) if answers else []
-                if ranked_answers:
-                    best = ranked_answers[0][0]
-                    second = ranked_answers[1][0] if len(ranked_answers) > 1 else -1
-                    if best >= ANSWER_PICK_SCORE and best > second:
-                        logger.info(f"category {q_value!r} matched in answer list: {ranked_answers[0][1].metadata['label']}")
-                        metrics.count("match.answer_list")
-                        all_values[q_value] = post_process_candidates([ranked_answers[0][1]], max=1)
-                        continue
-                contextaware_value_results = []
-                value_results = retriever_docs(
-                    q_value,
-                    retriever,
-                    domain=domain,
-                    is_omop_data=is_omop_data,
-                    topk=topk,
-                )
-                if is_category and (ranked_answers or with_context):
-                    # order: the variable's own answers, then the category search, then the
-                    # "<variable label>: <category>" search; duplicates dropped
-                    key = lambda d: d.metadata.get("sid") or d.metadata.get("label")  # noqa: E731
-                    from_answers = [d for _, d in ranked_answers[:ANSWER_CANDIDATES]]
-                    from_context = retriever_docs(f"{variable_label}: {q_value}", retriever, domain=domain,
-                                                  is_omop_data=is_omop_data, topk=topk) if with_context else []
-                    seen = set()
-                    combined = []
-                    for d in from_answers + list(value_results or []) + list(from_context or []):
-                        if key(d) not in seen:
-                            seen.add(key(d))
-                            combined.append(d)
-                    metrics.count("retrieval.category_extra_candidates", len(combined) - len(value_results or []))
-                    value_results = combined
-                if values_type == "additional":
-                    contextaware_value_results = retriever_docs(
-                        f"{q_value},{main_term}",
-                        retriever,
-                        domain=domain,
-                        is_omop_data=is_omop_data,
-                        topk=topk,
-                    )[:5]
-                if value_results:
-                    value_results += contextaware_value_results
-                    # pretty_print_docs(categorical_value_results)
-                    if matched_docs := exact_match_found(
-                        query_text=q_value,
-                        documents=value_results,
-                        domain=domain,
-                    ):
-                        # max_results = 2 if ('or' in q_value or 'and' in q_value) else 1
-                        logger.info(f"Exact Matched docs for {q_value}: {matched_docs}")
-                        all_values[q_value] = post_process_candidates(
-                            matched_docs, max=1
-                        )
-                    elif (
-                        value_results and len(value_results) > 0
-                    ):
-                        if values_type == "additional":
-                            q_value_ = f"{q_value}, context: {main_term}"
-                        elif with_context or ranked_answers:
-                            # the category alone is ambiguous ("some problems"): give its variable
-                            q_value_ = f"{q_value}, answer to: {variable_label or main_term}"
-                        else:
-                            q_value_ = q_value
-                        updated_results, _ = pass_to_chat_llm_chain(
-                            q_value_,
-                            value_results,
-                            llm_name=llm,
-                            domain=domain,
-                        )
-                        if updated_results:
-                            # max_results = 2 if ('or' in q_value or 'and' in q_value) else 1
-                            # logger.info(f"max_results={max_results} for {updated_q_value}")
-                            all_values[q_value] = post_process_candidates(
-                                updated_results, max=1
-                            )
-                        else:
-                            if values_type == "categories":
-                                all_values[q_value] = [
-                                    RetrieverResultsModel(
-                                        label="na",
-                                        code="na",
-                                        omop_id="na",
-                                        vocab=None,
-                                    )
-                                ]
-        # elif values_type == "categories":
-        #     all_values[q_value] = [
-        #         RetrieverResultsModel(
-        #             label="na",
-        #             code="na",
-        #             omop_id="na",
-        #             vocab="na",
-        #         )
-        #     ]
-        
+        if not q_value:
+            found[q_value] = NA()
+            continue
+        result = find_entity_in_db(q_value, db)
+        cached_candidate = None
+        if result and values_type == "additional" and not same_name(q_value, result[0].label):
+            # a context term mapped earlier to a concept with another name was mapped for that variable
+            # ("current" -> current smoker); here the cached concept is only one candidate for the ranking
+            logger.info(f"cached context {q_value!r} -> {result[0].label!r} has another name: ranked, not reused")
+            metrics.count("cache.context_ranked_instead")
+            cached_candidate = cached_doc(result[0])
+            result = []
+        if result:
+            logger.info(f"found value in RESERVOIR={q_value} = {result}")
+            found[q_value] = result
+            continue
+        ranked_answers = vocab_graph.rank_answers(q_value, answers) if answers else []
+        if ranked_answers:
+            best = ranked_answers[0][0]
+            second = ranked_answers[1][0] if len(ranked_answers) > 1 else -1
+            if best >= ANSWER_PICK_SCORE and best > second:
+                logger.info(f"category {q_value!r} matched in answer list: {ranked_answers[0][1].metadata['label']}")
+                metrics.count("match.answer_list")
+                found[q_value] = post_process_candidates([ranked_answers[0][1]], max=1)
+                continue
+        pending.append((q_value, cached_candidate, ranked_answers))
+
+    # 2. search and LLM selection for the rest: the values of one variable are independent, so they run in
+    # parallel (CDE_PARALLEL_VALUES); one after another a variable with many categories took > 10 minutes
+    def map_value(q_value, cached_candidate, ranked_answers):
+        contextaware_value_results = []
+        value_results = retriever_docs(q_value, retriever, domain=domain, is_omop_data=is_omop_data, topk=topk)
+        if is_category and (ranked_answers or with_context):
+            # order: the variable's own answers, then the category search, then the
+            # "<variable label>: <category>" search; duplicates dropped
+            key = lambda d: d.metadata.get("sid") or d.metadata.get("label")  # noqa: E731
+            from_answers = [d for _, d in ranked_answers[:ANSWER_CANDIDATES]]
+            from_context = retriever_docs(f"{variable_label}: {q_value}", retriever, domain=domain,
+                                          is_omop_data=is_omop_data, topk=topk) if with_context else []
+            seen, combined = set(), []
+            for d in from_answers + list(value_results or []) + list(from_context or []):
+                if key(d) not in seen:
+                    seen.add(key(d))
+                    combined.append(d)
+            metrics.count("retrieval.category_extra_candidates", len(combined) - len(value_results or []))
+            value_results = combined
+        if values_type == "additional":
+            contextaware_value_results = retriever_docs(f"{q_value},{main_term}", retriever, domain=domain,
+                                                        is_omop_data=is_omop_data, topk=topk)[:5]
+        if cached_candidate is not None:
+            value_results = [cached_candidate] + [d for d in (value_results or [])
+                                                  if d.metadata.get("sid") != cached_candidate.metadata["sid"]]
+        if not value_results:
+            return None
+        value_results += contextaware_value_results
+        if matched_docs := exact_match_found(query_text=q_value, documents=value_results, domain=domain):
+            logger.info(f"Exact Matched docs for {q_value}: {matched_docs}")
+            return post_process_candidates(matched_docs, max=1)
+        if values_type == "additional":
+            q_value_ = f"{q_value}, context: {main_term}"
+        elif with_context or ranked_answers:
+            # the category alone is ambiguous ("some problems"): give its variable
+            q_value_ = f"{q_value}, answer to: {variable_label or main_term}"
         else:
-            all_values[q_value] = [
-                                    RetrieverResultsModel(
-                                        label="na",
-                                        code="na",
-                                        omop_id="na",
-                                        vocab=None,
-                                    )
-                                ]
+            q_value_ = q_value
+        updated_results, _ = pass_to_chat_llm_chain(q_value_, value_results, llm_name=llm, domain=domain)
+        if updated_results:
+            return post_process_candidates(updated_results, max=1)
+        return NA() if values_type == "categories" else None
+
+    if pending:
+        workers = min(parallel_values(), len(pending))
+        if workers > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                mapped = list(pool.map(lambda args: map_value(*args), pending))
+        else:
+            mapped = [map_value(*args) for args in pending]
+        for (q_value, _, _), res in zip(pending, mapped):
+            if res is not None:
+                found[q_value] = res
+
+    all_values = {v: found[v] for v in values if v in found}  # input order
     return all_values
 
 def process_unit_db(

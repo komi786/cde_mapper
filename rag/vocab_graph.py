@@ -34,6 +34,8 @@ import numpy as np
 RELATIONSHIPS = [
     "Is a", "Subsumes",                       # hierarchy: candidate expansion, near misses, review, hard negatives
     "Has Answer", "Has precoord pair",        # answer lists of questions: categorical values
+    "Panel contains", "Contained in panel",   # questionnaire/panel -> its items: item search within the instrument
+    "ATC - RxNorm pr lat",                    # ATC 5th code -> its RxNorm ingredient: one drug in two vocabularies
 ]
 ENGLISH = "4180186"
 DEFAULT_PATH = os.path.join("resources", "vocab", "omop_graph.npz")
@@ -217,6 +219,14 @@ class VocabGraph:
 
     def children(self, concept_id):
         return self.related(concept_id, "Subsumes")
+
+    def panel_items(self, panel_id):
+        """Items of a questionnaire or panel (LOINC Panel contains); empty for graphs built without it."""
+        return self.related(panel_id, "Panel contains")
+
+    def panels_of(self, item_id):
+        """Panels/questionnaires an item belongs to (LOINC Contained in panel)."""
+        return self.related(item_id, "Contained in panel")
 
 
 _lock = threading.Lock()

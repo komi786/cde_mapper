@@ -458,8 +458,9 @@ def save_to_csv(data, filename):
         "Unit Concept Label",
         "Unit Concept Code",
         "Unit OMOP ID",
-        "Reasoning",
-        "Prediction",
+        # "Reasoning",   # LLM self-check switched off
+        # "Prediction",
+        "REVIEW",
     ]
 
     # Map and combine fields in the data rows
@@ -494,8 +495,9 @@ def save_to_csv(data, filename):
             "Unit Concept Name": row.get("Unit Concept Label", ""),
             "Unit Concept Code": row.get("Unit Concept Code", ""),
             "Unit OMOP ID": row.get("Unit OMOP ID", ""),
-            "Reasoning": row.get("reasoning", ""),
-            "Prediction": row.get("prediction", ""),
+            # "Reasoning": row.get("reasoning", ""),   # LLM self-check switched off
+            # "Prediction": row.get("prediction", ""),
+            "REVIEW": row.get("REVIEW", ""),
         }
         # Combine fields
         # label_ids = '|'.join(filter(None, [row.get('standard_concept_id'), row.get('additional_context_omop_ids')]))
@@ -547,7 +549,8 @@ def load_mapping(filename, domain):
                 "input": ex["input"],
                 "output": str(
                     [
-                        f"{{'answer': '{out['answer']}', 'relationship': '{out['relationship']}', 'explanation': '{out['explanation']}'}}"
+                        (f"{{'answer': '{out['answer']}', 'relationship': '{out['relationship']}', 'explanation': '{out['explanation']}'}}"
+                         if _explanations() else f"{{'answer': '{out['answer']}', 'relationship': '{out['relationship']}'}}")
                         for out in ex["output"]
                     ]
                 ),
@@ -560,7 +563,8 @@ def load_mapping(filename, domain):
                 "input": ex["input"],
                 "output": str(
                     [
-                        f"{{'answer': '{out['answer']}', 'score': '{out['score']}', 'explanation': '{out['explanation']}'}}"
+                        (f"{{'answer': '{out['answer']}', 'score': '{out['score']}', 'explanation': '{out['explanation']}'}}"
+                         if _explanations() else f"{{'answer': '{out['answer']}', 'score': '{out['score']}'}}")
                         for out in ex["output"]
                     ]
                 ),
@@ -976,7 +980,8 @@ def select_vocabulary(query_text=None, config_path=MAPPING_FILE, domain=None):
 
 def create_document_string(doc):
     # return f"{doc.metadata.get('label', 'none')}. The parent term of this concept is {doc.metadata.get('parent_term', 'none')}"
-    label = f"{doc.metadata.get('label', 'none')}"
+    # candidates that share a name carry a disambiguated text (llm_chain.disambiguate_same_names)
+    label = f"{doc.metadata.get('display') or doc.metadata.get('label', 'none')}"
     # if doc.metadata.get('parent_term', None):
     #     label += f", {doc.metadata.get('parent_term', 'none')}"
     return label
@@ -2017,10 +2022,15 @@ def append_results_to_csv(input_file, results, logger:any, output_file_path=None
         "Visit Concept Name": extract_context("Visit Concept Name"),
         "Visit Concept Code": extract_context("Visit Concept Code"),
         "Visit OMOP ID": extract_context("Visit OMOP ID"),
-        "Prediction": extract_context("prediction"),
-        "Reasoning": extract_context("reasoning"),
-        
+        # LLM self-check switched off (rag/retriever.py map_one): no Prediction / Reasoning columns
+        # "Prediction": extract_context("prediction"),
+        # "Reasoning": extract_context("reasoning"),
     }
+    if os.getenv("CDE_REVIEW_LLM", "").strip():  # second opinion of the review model, for the reviewer
+        new_columns_data["Reasoning"] = extract_context("reasoning")
+    # for the reviewer: accept / corrected / reject (empty = not reviewed yet); values already in the input are kept
+    if not any(str(c).strip().lower() == "review" for c in df.columns):
+        new_columns_data["REVIEW"] = [""] * len(df)
 
     # if 'visits' in df.columns:
     #     # Extract visit-related values
@@ -2340,3 +2350,8 @@ def string_formatting(text:str) -> str:
     if "," in text:
         text = f'"{text}"'
     return text
+
+
+def _explanations():
+    """Selection examples show explanations only when the prompt asks for them (CDE_SELECTION_EXPLANATION)."""
+    return os.getenv("CDE_SELECTION_EXPLANATION", "0").strip().lower() in ("1", "true", "yes", "on")

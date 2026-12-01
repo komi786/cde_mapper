@@ -272,6 +272,9 @@ def load_litellm_model(model_name: str):
         api_key=api_key,
         temperature=0,
         max_retries=3,
+        # seconds per request (CDE_LLM_TIMEOUT, default 120); the library default (600 s, then 3 retries) let one
+        # hung request block a row for up to 40 minutes
+        timeout=float(os.getenv("CDE_LLM_TIMEOUT", "120")),
         extra_body=extra_body or None,
     )
 
