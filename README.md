@@ -104,17 +104,16 @@ case-insensitive.
 | `FORMULA` | no | derivation of a computed variable | `weight / height^2` |
 | `DEFINITION` | no | additional description | |
 
-**Data types.** `VARTYPE` is case-insensitive; the following values are recognised:
+**Data types.** `VARTYPE` gives the storage type of the variable: `int`, `float`, `str` or `datetime`
+(case-insensitive). A variable is treated as categorical when its `CATEGORICAL` column is filled, whatever its
+`VARTYPE` (e.g. coded answers stored as `int` or `str`).
 
-| Type | Accepted values |
-|---|---|
-| numeric | `int`, `integer`, `float`, `double`, `decimal`, `real`, `num`, `numeric`, `number` |
-| categorical | `cat`, `categorical`, `factor`, `bool`, `boolean`, `binary` |
-| date | `date`, `datetime`, `time`, `timestamp` |
-| text | `str`, `string`, `text`, `char`, `varchar` |
-
-A variable with values in `CATEGORICAL` is treated as categorical even when `VARTYPE` is numeric (e.g. codes
-stored as `int`). Unrecognised or missing values are ignored.
+| VARTYPE | Typical use | `CATEGORICAL` |
+|---|---|---|
+| `int` | counts, or coded answers | filled for coded answers (`0=no\|1=yes`), otherwise empty |
+| `float` | measurements | empty |
+| `str` | free text, or coded answers | filled for coded answers, otherwise empty |
+| `datetime` | dates and times | empty |
 
 **Categorical values.** Each category must be given as a `code=label` pair, and pairs must be separated by `|`.
 
@@ -131,11 +130,11 @@ Example input:
 
 ```csv
 VARIABLENAME,VARIABLELABEL,VARTYPE,UNITS,CATEGORICAL,VISITS
-crea,creatinine in serum,numeric,mg/dl,,baseline
-smoke,smoking status,categorical,,1=never|2=former|3=current,baseline|follow-up 12 months
-sbp,systolic blood pressure,numeric,mmHg,,baseline|follow-up 12 months
-asa,taking aspirin,categorical,,0=no|1=yes,baseline
-diab,history of diabetes mellitus,categorical,,0=no|1=yes,baseline
+crea,creatinine in serum,float,mg/dl,,baseline
+smoke,smoking status,int,,1=never|2=former|3=current,baseline|follow-up 12 months
+sbp,systolic blood pressure,float,mmHg,,baseline|follow-up 12 months
+asa,taking aspirin,int,,0=no|1=yes,baseline
+diab,history of diabetes mellitus,int,,0=no|1=yes,baseline
 ```
 
 ## Usage

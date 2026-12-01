@@ -1,6 +1,6 @@
 VARIABLENAME,VARIABLELABEL,VARTYPE,UNITS,CATEGORICAL,VISITS
-crea,creatinine in serum,numeric,mg/dl,,baseline
-smoke,smoking status,categorical,,1=never|2=former|3=current,baseline|follow-up 12 months
-sbp,systolic blood pressure,numeric,mmHg,,baseline|follow-up 12 months
-asa,taking aspirin,categorical,,0=no|1=yes,baseline
-diab,history of diabetes mellitus,categorical,,0=no|1=yes,baseline
+crea,creatinine in serum,float,mg/dl,,baseline
+smoke,smoking status,int,,1=never|2=former|3=current,baseline|follow-up 12 months
+sbp,systolic blood pressure,float,mmHg,,baseline|follow-up 12 months
+asa,taking aspirin,int,,0=no|1=yes,baseline
+diab,history of diabetes mellitus,int,,0=no|1=yes,baseline
