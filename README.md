@@ -1,35 +1,55 @@
 # CDE-Mapper
 
+[![DOI](https://img.shields.io/badge/DOI-10.1016%2Fj.compbiomed.2025.110745-blue)](https://doi.org/10.1016/j.compbiomed.2025.110745)
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
+
 ![image](https://github.com/user-attachments/assets/54577286-9d04-45a3-852e-66684bd1a2fc)
 
-CDE-Mapper reads a clinical study **data dictionary** (one row per variable) and suggests, for every row,
-standard **OMOP concepts** (SNOMED, LOINC, RxNorm, ATC, UCUM, ...) for:
+CDE-Mapper is a retrieval-augmented framework for mapping clinical data elements in study data dictionaries to
+standard concepts of the OMOP Common Data Model vocabularies (SNOMED CT, LOINC, RxNorm, ATC, UCUM and others).
+For each variable it proposes concepts for:
 
-- the variable itself (e.g. "creatinine in serum" → LOINC 2160-0)
-- its context (e.g. "history of", "left", "fasting")
-- its categorical values (e.g. "never / former / current")
-- its unit and its visit
+- the variable (e.g. *creatinine in serum* → LOINC 2160-0)
+- its context (e.g. *history of*, *left*, *fasting*)
+- its categorical values (e.g. *never*, *former*, *current*)
+- its unit and visit
 
-A person then **reviews** the suggestions. CDE-Mapper uses a language model (LLM) to read the labels and a
-search index of the OMOP vocabularies to find the concepts.
+Proposed mappings are intended for expert review. The framework is designed for small, locally hosted large
+language models (LLMs): the LLM interprets the variable description and assesses candidate concepts, while
+vocabulary knowledge is provided by retrieval over the OMOP vocabularies.
 
-About the published article and how to reproduce it: [PAPER.md](PAPER.md).
+The published article and instructions to reproduce its results are described in [PAPER.md](PAPER.md).
 
----
+## Contents
 
-## 1. Before you start: access
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Quick start](#quick-start)
+- [Input format](#input-format)
+- [Usage](#usage)
+- [Output format](#output-format)
+- [Review of mappings](#review-of-mappings)
+- [Logging and optional settings](#logging-and-optional-settings)
+- [Method overview](#method-overview)
+- [Building the vocabulary resources](#building-the-vocabulary-resources)
+- [Testing](#testing)
+- [Citation](#citation)
+- [License](#license)
 
-You need three things from the project team (or your own servers):
+## Requirements
 
-| What | Why | Goes in |
-|---|---|---|
-| LiteLLM address + key | the language model | `.env` |
-| Qdrant key | the concept search index | `.env` |
-| file `concept_mapping_2_lexical.npz` | needed by the search | `resources/vocab/` |
+- Python 3.11 or 3.12
+- Access to an OpenAI-compatible LLM endpoint via [LiteLLM](https://github.com/BerriAI/litellm)
+- Access to a [Qdrant](https://qdrant.tech) server (≥ 1.10) holding the concept collection `concept_mapping_2`
+- The lexical index of the collection, `resources/vocab/concept_mapping_2_lexical.npz`
 
-## 2. Install (once)
+Access credentials for the project's LiteLLM and Qdrant servers, and the lexical index file, are available from
+the maintainers on request. Alternatively, the collection can be built from an OMOP vocabulary download (see
+[Building the vocabulary resources](#building-the-vocabulary-resources)).
 
-Python 3.11 or 3.12.
+## Installation
 
 ```bash
 git clone https://github.com/komi786/cde_mapper.git
@@ -38,16 +58,25 @@ python -m venv .venv
 .venv/bin/pip install -e .
 ```
 
-Create a file named `.env` in the `cde_mapper` folder:
+The embedding models (SapBERT, BioLORD-2023) are downloaded from Hugging Face on first use.
+
+## Configuration
+
+Create a `.env` file in the repository root:
 
 ```bash
-LITELLM_BASE_URL=https://<litellm-address>/v1
-LITELLM_API_KEY=<your key>
-QDRANT_API_KEY=<your key>
+LITELLM_BASE_URL=https://<litellm-host>/v1
+LITELLM_API_KEY=<api-key>
+QDRANT_API_KEY=<api-key>
 LITELLM_THINKING=off
 ```
 
-## 3. Try it on the example
+The Qdrant server address is set in `rag/param.py` (`VECTOR_PATH`, `QDRANT_PORT`). The `.env` file must not
+be committed.
+
+## Quick start
+
+Map the example dictionary provided in [examples/example_dictionary.csv](examples/example_dictionary.csv):
 
 ```bash
 .venv/bin/python run.py --flag inference --custom_data --is_omop_data \
@@ -55,35 +84,50 @@ LITELLM_THINKING=off
   --input_file examples/example_dictionary.csv
 ```
 
-This maps the 5 rows of [examples/example_dictionary.csv](examples/example_dictionary.csv) in about 2 minutes
-and writes `examples/example_dictionary_mapped.csv`. The first run takes longer (models are downloaded).
+The result is written to `examples/example_dictionary_mapped.csv`. Mapping the five example variables takes
+approximately two minutes; the first run takes longer because the embedding models are downloaded.
 
-## 4. Prepare your dictionary
+## Input format
 
-One row per variable, with a header row. Accepted files: `.csv` (separated by `,`, `;` or tab), `.tsv`,
-`.xlsx` / `.xls` (first sheet). Column names are not case-sensitive.
+The input is a data dictionary with a header row and one row per variable. Supported formats are `.csv`
+(comma-, semicolon- or tab-separated), `.tsv`, `.xlsx` and `.xls` (first sheet). Column names are
+case-insensitive.
 
-| Column | Required | Format | Example |
+| Column | Required | Description | Example |
 |---|---|---|---|
-| `VARIABLENAME` | yes | the variable's name in the study | `crea` |
-| `VARIABLELABEL` | yes | what the variable measures, in words | `creatinine in serum` |
-| `VARTYPE` | no | `numeric`, `categorical`, `date` or `text` | `numeric` |
-| `UNITS` | no | unit as written in the study | `mg/dl` |
-| `CATEGORICAL` | for categorical variables | `code=label`, separated by `\|` | `0=no\|1=yes` |
-| `VISITS` | no | one or more visits, separated by `\|` | `baseline\|follow-up 12 months` |
-| `FORMULA` | no | how a derived variable is calculated | `weight / height^2` |
-| `DEFINITION` | no | extra description | |
+| `VARIABLENAME` | yes | variable name in the study | `crea` |
+| `VARIABLELABEL` | yes | description of the variable | `creatinine in serum` |
+| `VARTYPE` | no | data type, see below | `float` |
+| `UNITS` | no | unit of measurement | `mg/dl` |
+| `CATEGORICAL` | for categorical variables | `code=label` pairs separated by `\|` | `0=no\|1=yes` |
+| `VISITS` | no | one or more visits separated by `\|` | `baseline\|follow-up 12 months` |
+| `FORMULA` | no | derivation of a computed variable | `weight / height^2` |
+| `DEFINITION` | no | additional description | |
 
-**Categorical values** must be `code=label` pairs separated by `|`:
+**Data types.** `VARTYPE` is case-insensitive; the following values are recognised:
 
-- correct: `0=no|1=yes`, `1=never|2=former|3=current`
-- not accepted: `yes|no` (no codes), `0=no;1=yes` or `0=no, 1=yes` (wrong separator), `1=yes|1=no`
-  (repeated code)
+| Type | Accepted values |
+|---|---|
+| numeric | `int`, `integer`, `float`, `double`, `decimal`, `real`, `num`, `numeric`, `number` |
+| categorical | `cat`, `categorical`, `factor`, `bool`, `boolean`, `binary` |
+| date | `date`, `datetime`, `time`, `timestamp` |
+| text | `str`, `string`, `text`, `char`, `varchar` |
 
-A variable with invalid categorical values is still mapped, but without its categories. These variables are
-listed on screen and in `<input>_category_issues.csv` next to your file: fix them and run again.
+A variable with values in `CATEGORICAL` is treated as categorical even when `VARTYPE` is numeric (e.g. codes
+stored as `int`). Unrecognised or missing values are ignored.
 
-Example ([examples/example_dictionary.csv](examples/example_dictionary.csv)):
+**Categorical values.** Each category must be given as a `code=label` pair, and pairs must be separated by `|`.
+
+| Valid | Invalid |
+|---|---|
+| `0=no\|1=yes` | `yes\|no` (codes missing) |
+| `1=never\|2=former\|3=current` | `0=no;1=yes`, `0=no, 1=yes` (wrong separator) |
+| | `1=yes\|1=no` (duplicate code) |
+
+Variables with invalid categorical values are mapped without their categories. They are reported on the console
+and written to `<input>_category_issues.csv` in the input directory.
+
+Example input:
 
 ```csv
 VARIABLENAME,VARIABLELABEL,VARTYPE,UNITS,CATEGORICAL,VISITS
@@ -94,47 +138,51 @@ asa,taking aspirin,categorical,,0=no|1=yes,baseline
 diab,history of diabetes mellitus,categorical,,0=no|1=yes,baseline
 ```
 
-## 5. Map your dictionary
+## Usage
 
-Run this from the `cde_mapper` folder. Change only the two file paths:
+Run from the repository root:
 
 ```bash
 .venv/bin/python run.py --flag inference --custom_data --is_omop_data \
   --llm_id litellm/qwen3.8-g2 \
-  --input_file path/to/my_dictionary.csv \
-  --output_file path/to/my_dictionary_mapped.csv
+  --input_file <path/to/dictionary.csv> \
+  --output_file <path/to/dictionary_mapped.csv>
 ```
 
-- Keep `--flag inference --custom_data --is_omop_data` exactly as shown.
-- Optional: `--limit 20` maps only the first 20 rows (a quick check before a long run).
-- Optional: `--llm_id litellm/<model>` to use another model on the LiteLLM server (e.g. `litellm/gemma4-g1`).
-- **Do not use** the other options of `run.py` (`--flag recreate`, `--flag update`, `--collection_name`,
-  `--vector_path`, `--model_id`, `--retriever_type`, `--document_file_path`, `--embedding_type`, `--eval`,
-  `--topk`). They belong to the old search index and to evaluation; `--flag recreate` deletes and rebuilds a
-  shared index.
+| Argument | Description |
+|---|---|
+| `--flag inference --custom_data --is_omop_data` | required for mapping a data dictionary; use as shown |
+| `--input_file` | data dictionary to map |
+| `--output_file` | output file (default: `<input>_mapped.csv`) |
+| `--llm_id` | model on the LiteLLM endpoint, e.g. `litellm/qwen3.8-g2`, `litellm/gemma4-g1` |
+| `--limit N` | map only the first *N* rows (optional) |
 
-A run takes roughly 10–20 seconds per row. If it stops, the rows finished so far are kept in the log (below).
+The remaining arguments of `run.py` (`--flag recreate`, `--flag update`, `--collection_name`, `--vector_path`,
+`--model_id`, `--retriever_type`, `--document_file_path`, `--embedding_type`, `--eval`, `--topk`) relate to the
+legacy index and to benchmark evaluation and are not used for mapping dictionaries. Note that
+`--flag recreate` deletes and rebuilds a shared index.
 
-## 6. The output
+Mapping takes approximately 10–20 seconds per variable with the default settings.
 
-The output file has your columns plus these, for each part of the mapping:
+## Output format
 
-| Part | Columns | Several values |
+The output file contains the input columns followed by the mapping columns below. Concept codes are given as
+`vocabulary:code` (e.g. `loinc:2160-0`); OMOP IDs are OMOP `concept_id` values, which can be looked up in
+[Athena](https://athena.ohdsi.org).
+
+| Element | Columns | Multiple values |
 |---|---|---|
-| Variable | `Variable Concept Name`, `Variable Concept Code`, `Variable OMOP ID` | one concept |
+| Variable | `Variable Concept Name`, `Variable Concept Code`, `Variable OMOP ID` | — |
 | Context | `Additional Context Concept Name`, `… Code`, `… OMOP ID` | separated by `\|` |
-| Categories | `Categorical Values Concept Name`, `… Code`, `… OMOP ID` | one per category, in the order of `CATEGORICAL`, separated by `\|` |
-| Unit | `Unit Concept Name`, `Unit Concept Code`, `Unit OMOP ID` | one concept |
+| Categorical values | `Categorical Values Concept Name`, `… Code`, `… OMOP ID` | one per category, in input order, separated by `\|` |
+| Unit | `Unit Concept Name`, `Unit Concept Code`, `Unit OMOP ID` | — |
 | Visit | `Visit Concept Name`, `Visit Concept Code`, `Visit OMOP ID` | one per visit, separated by `\|` |
-| Domain | `Domain` | the OMOP table, e.g. `measurement`, `condition_occurrence`, `drug_exposure` |
-| Review | `REVIEW` | empty, for you to fill in |
+| Domain | `Domain` | OMOP CDM table, e.g. `measurement`, `condition_occurrence`, `drug_exposure` |
+| Review | `REVIEW` | empty; completed during review |
 
-Codes are written as `vocabulary:code`, e.g. `loinc:2160-0`. The OMOP ID is the concept's id in the OMOP
-vocabularies (searchable on [athena.ohdsi.org](https://athena.ohdsi.org)).
+Output for the example input (selected columns):
 
-Output of the example (main columns):
-
-| VARIABLELABEL | Variable Concept | Categories | Unit | Visit | Domain |
+| VARIABLELABEL | Variable concept | Categorical values | Unit | Visit | Domain |
 |---|---|---|---|---|---|
 | creatinine in serum | Creatinine [Mass/volume] in Serum or Plasma (`loinc:2160-0`) | | milligram per deciliter (`ucum:mg/dl`) | baseline time | measurement |
 | smoking status | tobacco smoking status (`loinc:72166-2`) | never \| former user \| current | | baseline time \| Follow-up 1 year | observation |
@@ -142,99 +190,109 @@ Output of the example (main columns):
 | taking aspirin | aspirin (`rxnorm:1191`) | no \| yes | | baseline time | drug_exposure |
 | history of diabetes mellitus | diabetes mellitus (`snomed:73211009`) | no \| yes | | baseline time | condition_occurrence |
 
-## 7. Reviewing the output
+## Review of mappings
 
-Check each row and write one word in the `REVIEW` column:
+Each mapped row is assessed by a reviewer, who records the outcome in the `REVIEW` column:
 
-| REVIEW | When |
+| Value | Meaning |
 |---|---|
-| `accept` | every filled concept is right, and every empty one is right to be empty |
-| `corrected` | something was wrong or missing and **you fixed it** in the concept columns (name, code and OMOP ID) |
-| `reject` | the mapping is wrong and you could not fix it |
-| *(empty)* | not reviewed yet |
+| `accept` | all proposed concepts are correct, and every empty field correctly has no concept |
+| `corrected` | one or more concepts were incorrect or missing and have been corrected in the mapping columns |
+| `reject` | the mapping is incorrect and could not be corrected |
+| *(empty)* | not yet reviewed |
 
-What to check:
+**Review criteria.**
 
-1. **Variable**: does the concept mean the same as the label? Not broader ("blood pressure" for systolic
-   blood pressure), not narrower, not a different thing.
-2. **Context, categories, unit, visit**: same question for each. Categories must be in the same order as in
-   `CATEGORICAL`.
-3. **Domain**: the right OMOP table (a lab value → `measurement`, a diagnosis → `condition_occurrence`, a
-   medicine → `drug_exposure`).
+1. *Variable concept*: the concept has the same meaning as the variable; it is neither broader (e.g. *blood
+   pressure* for systolic blood pressure) nor narrower, nor a different concept.
+2. *Context, categorical values, unit and visit*: the same criterion applies to each element. Categorical value
+   concepts must follow the order of the `CATEGORICAL` column.
+3. *Domain*: the OMOP CDM table matches the type of data (e.g. laboratory results → `measurement`, diagnoses →
+   `condition_occurrence`, medications → `drug_exposure`).
 
-**Empty cells.** CDE-Mapper leaves a cell empty when no candidate fitted, rather than guess. If a fitting
-concept exists, look it up on [athena.ohdsi.org](https://athena.ohdsi.org), fill in name, code and OMOP ID, and
-write `corrected`. If no concept exists, leave it empty: the row can still be `accept`.
+**Empty fields.** A field is left empty when no candidate concept met the selection criteria. If a suitable
+concept exists, it is entered manually (from [Athena](https://athena.ohdsi.org)) and the row is marked
+`corrected`. If no suitable concept exists, the field remains empty and the row may be marked `accept`.
 
-**Fixing a concept.** Replace all three columns of that part (name, code as `vocabulary:code`, OMOP ID), so
-they describe the same concept. For several values, keep the `|` separators and the order.
+**Corrections.** A correction replaces all three fields of the element (name, code in `vocabulary:code` form,
+and OMOP ID), so that they refer to the same concept. For elements with multiple values, the `|` separators
+and the order are preserved.
 
-Reviewed rows (`accept`, `corrected`) can later be added to the shared knowledge so the next dictionaries are
-mapped better. A run never adds anything on its own.
+Mapping runs do not modify the knowledge base. Reviewed rows (`accept`, `corrected`) can subsequently be added
+to it to improve future mappings.
 
-## 8. Logs and settings
+## Logging and optional settings
 
-Each run writes to `resources/logs/`: `log_<time>.txt` (full log), `log_<time>_rows.jsonl` (every finished row,
-so a stopped run keeps its rows) and `metrics_<time>.json` (counts and timings).
+Each run writes to `resources/logs/`:
+
+| File | Content |
+|---|---|
+| `log_<time>.txt` | full log |
+| `log_<time>_rows.jsonl` | each completed row, written immediately, so that an interrupted run retains its results |
+| `metrics_<time>.json` | counts and timings |
 
 Optional settings in `.env`:
 
+| Variable | Default | Description |
+|---|---|---|
+| `CDE_PARALLEL_ROWS` | `4` | number of rows mapped concurrently; reduce on a shared server |
+| `CDE_ROW_TIMEOUT` | `600` | maximum seconds per row; rows exceeding it are left empty |
+| `CDE_REVIEW_LLM` | *(empty)* | second model (e.g. `litellm/gemma4-g1`) that adds a check of each row for the reviewer |
+
+## Method overview
+
+For each variable:
+
+1. **Decomposition.** The LLM decomposes the variable description into main concept, context, categorical
+   values, unit and visit, guided by curated examples (`data/input/decomposition_examples.json`) and previously
+   reviewed mappings (`data/input/mapping_templates.json`).
+2. **Cache lookup.** Previously reviewed concepts are retrieved from the local cache (`variables.db`).
+3. **Retrieval.** Candidate concepts are retrieved from the Qdrant collection `concept_mapping_2` using SapBERT
+   and BioLORD multi-vector embeddings and a lexical vector, combined by reciprocal rank fusion. Units are
+   matched against UCUM codes first.
+4. **Selection.** The LLM grades each candidate against the variable and its metadata (same, broader, narrower,
+   different, unrelated). No concept is assigned when no candidate is suitable. Categorical values of
+   questionnaire items are taken from the item's answer list in the vocabulary graph when they match.
+
+## Building the vocabulary resources
+
+Building the resources requires an OMOP vocabulary download from [Athena](https://athena.ohdsi.org) (free
+account; some vocabularies, e.g. CPT4, require a UMLS licence). A GPU is recommended for the collection.
+
 ```bash
-CDE_PARALLEL_ROWS=4      # rows mapped at the same time; lower it on a busy shared server (1 = one at a time)
-CDE_ROW_TIMEOUT=600      # seconds per row; a slower row is left empty and the run goes on
-CDE_REVIEW_LLM=          # e.g. litellm/gemma4-g1: a second model writes a check of each row for the reviewer
-```
+# vocabulary graph -> resources/vocab/omop_graph.npz
+.venv/bin/python -m rag.vocab_graph --athena <athena_download_dir> [--icare <project_vocabulary.csv>]
 
----
-
-## For developers
-
-### How it works
-
-For every row: (1) the LLM splits the label into main concept, context, categories, unit and visit, guided by
-curated examples (`data/input/decomposition_examples.json`) and earlier reviewed mappings
-(`data/input/mapping_templates.json`); (2) concepts already reviewed are taken from the cache (`variables.db`);
-(3) candidates are searched in the Qdrant collection `concept_mapping_2` (SapBERT + BioLORD multivectors and a
-lexical vector, fused on the server); units are matched by UCUM code first; (4) the LLM grades the candidates
-against the row (same, broader, narrower, different, unrelated) and never forces one when none fits; categories
-of a questionnaire item are taken from its answer list in the vocabulary graph when they match.
-
-### Building the vocabulary graph and the collection yourself
-
-Needs an [Athena](https://athena.ohdsi.org) download (free account; some vocabularies, e.g. CPT4, need a UMLS
-licence) and preferably a GPU.
-
-```bash
-# 1. vocabulary graph -> resources/vocab/omop_graph.npz
-.venv/bin/python -m rag.vocab_graph --athena path/to/athena_download [--icare path/to/project_vocab.csv]
-
-# 2. Qdrant collection (~600k concepts) and its lexical table resources/vocab/<name>_lexical.npz
+# Qdrant collection (~600,000 concepts) and its lexical index resources/vocab/<collection>_lexical.npz
 .venv/bin/python -m rag.concept_collection --collection concept_mapping_2
-#    test first: --collection concept_mapping_2_test --limit 2000
+# smoke test: --collection concept_mapping_2_test --limit 2000
 ```
 
-The Qdrant address is set in `rag/param.py` (`VECTOR_PATH`, `QDRANT_PORT`). Vocabulary files, the graph, the
-lexical table and the collection are derived from licensed vocabularies: **never commit them**
-(`resources/vocab/` is excluded from git). Never commit `.env` or study data.
+Vocabulary files, the graph, the lexical index and the collection are derived from licensed vocabularies and
+must not be redistributed; `resources/vocab/` is excluded from version control.
 
-### Tests
+## Testing
 
 ```bash
 .venv/bin/python tests/verify_bugfixes.py
 .venv/bin/python tests/test_consensus.py
 ```
 
-### Contributing
+## Contributing
 
-Fork the repository, create a branch, commit and open a pull request. Keep licensed vocabulary data, keys and
-study data out of commits.
+Contributions are welcome via pull requests. Licensed vocabulary data, credentials and study data must not be
+included in commits.
 
 ## Citation
 
-If you use CDE-Mapper, please cite the article (details and BibTeX in [PAPER.md](PAPER.md)):
+If you use CDE-Mapper, please cite:
 
-> K. Gilani et al. CDE-Mapper: Using retrieval-augmented language models for linking clinical data elements to
-> controlled vocabularies. *Computers in Biology and Medicine* 196 (2025) 110745.
-> https://doi.org/10.1016/j.compbiomed.2025.110745
+> K. Gilani, M. Verket, C. Peters, M. Dumontier, H.-P. Brunner-La Rocca, V. Urovi. CDE-Mapper: Using
+> retrieval-augmented language models for linking clinical data elements to controlled vocabularies.
+> *Computers in Biology and Medicine* 196 (2025) 110745. https://doi.org/10.1016/j.compbiomed.2025.110745
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
+BibTeX and reproduction details are given in [PAPER.md](PAPER.md).
+
+## License
+
+This project is licensed under the MIT License.
