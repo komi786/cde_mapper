@@ -614,7 +614,7 @@
   {
    "kind": "lifestyle",
    "input": "smoking status, data type: categorical, categorical values: never|former|current, visit: phase 1 (baseline visits)|phase 2 (follow-up visits)",
-   "output": "{\"domain\": \"observation\", \"base_entity\": \"tobacco smoking status\", \"additional_entities\": null, \"categories\": [\"never\", \"former\", \"current\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"tobacco smoking status\", \"additional_entities\": null, \"categories\": [\"never smoker\", \"former smoker\", \"current smoker\"], \"unit\": null, \"visit\": \"baseline time|follow-up\"}"
   },
   {
    "kind": "lifestyle",

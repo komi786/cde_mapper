@@ -415,10 +415,11 @@ class ExampleSelectorManager:
             if context_key not in ExampleSelectorManager._selectors:
                 try:
                     if selector_path is None:
-                        # the saved index is named after the examples' content, so changed
-                        # examples get a new index instead of silently reusing the old one
+                        # the saved index is named after the examples' content (inputs AND outputs: the
+                        # index stores both), so changed examples get a new index instead of silently
+                        # reusing the old one
                         digest = hashlib.sha1(
-                            json.dumps([e.get("input") for e in examples], sort_keys=True).encode("utf-8")
+                            json.dumps(examples, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
                         ).hexdigest()[:10]
                         selector_path = (
                             f"example_selector/faiss_index_{context_key}_{EXAMPLE_INDEX_SUFFIX}_{digest}"
