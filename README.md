@@ -76,7 +76,7 @@ be committed.
 Map the example dictionary provided in [examples/example_dictionary.csv](examples/example_dictionary.csv):
 
 ```bash
-.venv/bin/python run.py --flag inference --custom_data --is_omop_data \
+.venv/bin/python run.py \
   --llm_id litellm/qwen3.8-g2 \
   --input_file examples/example_dictionary.csv
 ```
@@ -139,7 +139,7 @@ diab,history of diabetes mellitus,int,,0=no|1=yes,baseline
 Run from the repository root:
 
 ```bash
-.venv/bin/python run.py --flag inference --custom_data --is_omop_data \
+.venv/bin/python run.py \
   --llm_id litellm/qwen3.8-g2 \
   --input_file <path/to/dictionary.csv> \
   --output_file <path/to/dictionary_mapped.csv>
@@ -147,15 +147,14 @@ Run from the repository root:
 
 | Argument | Description |
 |---|---|
-| `--flag inference --custom_data --is_omop_data` | required for mapping a data dictionary; use as shown |
 | `--input_file` | data dictionary to map |
 | `--output_file` | output file (default: `<input>_mapped.csv`) |
 | `--llm_id` | model on the LiteLLM endpoint, e.g. `litellm/qwen3.8-g2`, `litellm/gemma4-g1` |
 | `--limit N` | map only the first *N* rows (optional) |
 
-The remaining arguments of `run.py` (`--flag recreate`, `--flag update`, `--collection_name`, `--vector_path`,
-`--model_id`, `--retriever_type`, `--document_file_path`, `--embedding_type`, `--eval`, `--topk`) relate to the
-legacy index and to benchmark evaluation and are not used for mapping dictionaries. Note that
+The remaining arguments of `run.py` (`--flag`, `--no-custom_data`, `--no-is_omop_data`, `--collection_name`,
+`--vector_path`, `--model_id`, `--retriever_type`, `--document_file_path`, `--embedding_type`, `--eval`, `--topk`)
+relate to the legacy index and to benchmark evaluation and are not used for mapping dictionaries. Note that
 `--flag recreate` deletes and rebuilds a shared index.
 
 Mapping takes approximately 10–20 seconds per variable with the default settings.
