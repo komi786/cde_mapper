@@ -190,6 +190,13 @@ with open("nolabel.csv", "w") as f:
 queries, _ = data_loader.load_data("nolabel.csv", load_custom=True)
 check("C1 no name/label column -> nothing loaded", queries == [], queries)
 
+with open("emptylabel.csv", "w") as f:
+    f.write("VariableName,VariableLabel,Definition\necg_pack,,256 channel ECGs were made\nx_raw,,\nsbp,systolic blood pressure,\n")
+queries, _ = data_loader.load_data("emptylabel.csv", load_custom=True)
+check("C2 empty label -> definition used, never 'na'", [q[1].base_entity for q in queries]
+      == ["256 channel ecgs were made", "systolic blood pressure"], [q[1].base_entity for q in queries])
+check("C2 no label and no definition -> row skipped", "x_raw" not in [q[1].name for q in queries])
+
 with open("mapped.csv", "w") as f:
     f.write("VariableName,VariableLabel,Variable Concept Name,Variable Concept Code,Variable OMOP ID\nhf,hf,heart failure,snomed:84114007,316139\n")
 _, mapped = data_loader.load_data("mapped.csv", load_custom=True)

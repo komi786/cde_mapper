@@ -232,7 +232,7 @@ Optional settings in `.env`:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CDE_PARALLEL_ROWS` | `4` | number of rows mapped concurrently; reduce on a shared server |
+| `CDE_PARALLEL_ROWS` | `12` | number of rows mapped concurrently; reduce on a shared server |
 | `CDE_ROW_TIMEOUT` | `600` | maximum seconds per row; rows exceeding it are left empty |
 | `CDE_REVIEW_LLM` | *(empty)* | second model (e.g. `litellm/gemma4-g1`) that adds a check of each row for the reviewer |
 

@@ -37,7 +37,7 @@ COLUMN_ALIASES = {
     "categorical": "categorical", "categories": "categorical", "categorical values": "categorical",
     "units": "units", "unit": "units",
     "visits": "visits", "visit": "visits",
-    "formula": "formula", "definition": "definition", "vartype": "vartype",
+    "formula": "formula", "definition": "definition", "description": "definition", "vartype": "vartype",
 }
 
 EXCEL_EXTENSIONS = (".xlsx", ".xlsm", ".xls")
@@ -194,6 +194,7 @@ def custom_data_loader(source_path):
 
     docs = []
     category_problems = []
+    skipped = []
 
     # Iterate through the rows with a progress bar
     for index, row in tqdm(
@@ -210,12 +211,12 @@ def custom_data_loader(source_path):
                 if pd.notna(row.get("variablename"))
                 else None
             )
+            if not label:  # no label: use the definition, otherwise skip the row
+                definition = row.get("definition")
+                label = str(definition).lower().strip() if pd.notna(definition) else None
             if not label:
-                if not name:
-                    print(f"Row {index} has an empty 'VARIABLE LABEL'. Skipping.")
-                    continue
-                else:
-                    label = "na"
+                skipped.append(name or f"row {index + 2}")
+                continue
             # defintion_raw = row.get("definition", None)
             # definition = (
             #     str(defintion_raw).lower().strip() if pd.notna(defintion_raw) else None
@@ -358,6 +359,9 @@ def custom_data_loader(source_path):
             # Handle any other unexpected errors
             print(f"Unexpected error in row {index}: {ex}")
 
+    if skipped:
+        print(f"{len(skipped)} row(s) skipped: no label or definition: {', '.join(skipped[:20])}"
+              + (" ..." if len(skipped) > 20 else ""))
     report_category_problems(category_problems, source_path)
     return docs, is_mapped
 
