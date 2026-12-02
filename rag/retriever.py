@@ -33,8 +33,8 @@ _RETRIEVER_LOCK = threading.Lock()
 
 
 def parallel_rows():
-    """Rows mapped at the same time (CDE_PARALLEL_ROWS, default 4; 1 = one after another)."""
-    value = os.getenv("CDE_PARALLEL_ROWS", "4").strip()
+    """Rows mapped at the same time (CDE_PARALLEL_ROWS, default 12; 1 = one after another)."""
+    value = os.getenv("CDE_PARALLEL_ROWS", "12").strip()
     try:
         n = int(value)
     except ValueError:
