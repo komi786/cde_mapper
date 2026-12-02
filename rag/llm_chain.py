@@ -1580,73 +1580,139 @@ def get_llm_results_with_overlap(
     return results
 
 
+RELATIONSHIP_SCORES = {
+    "synonym": 10,
+    "exact match": 10,
+    "highly relevant": 8,
+    "partially relevant": 6,
+    "not relevant": 0,
+}
+
+
+def structured_selection(llm_name):
+    """whether the selection calls send a json schema (CDE_STRUCTURED_SELECTION, LiteLLM models only)"""
+    on = os.getenv("CDE_STRUCTURED_SELECTION", "1").strip().lower() in ("1", "true", "yes", "on")
+    return on and str(llm_name).startswith("litellm/")
+
+
+def selection_schema(kind, documents):
+    """response_format for a selection call: one item per candidate, score or relationship"""
+    props = {"answer": {"type": "string", "enum": list(documents)}}
+    if kind == "relationship":
+        props["relationship"] = {"type": "string", "enum": list(RELATIONSHIP_SCORES)}
+    else:
+        props["score"] = {"type": "integer", "minimum": 0, "maximum": 10}
+    required = list(props)
+    if selection_explanations():
+        props["explanation"] = {"type": "string"}
+    schema = {"type": "array", "minItems": 1,
+              "items": {"type": "object", "properties": props, "required": required, "additionalProperties": False}}
+    return {"type": "json_schema", "json_schema": {"name": f"selection_{kind}", "schema": schema, "strict": True}}
+
+
+def _answer_text(answer):
+    """answer as text, also when the model nests it in a dict or a one item list"""
+    if isinstance(answer, list) and len(answer) == 1:
+        answer = answer[0]
+    if isinstance(answer, dict):
+        texts = [v for v in answer.values() if isinstance(v, str) and v.strip()]
+        answer = answer.get("answer") if isinstance(answer.get("answer"), str) else (texts[0] if len(texts) == 1 else None)
+    return answer if isinstance(answer, str) and answer.strip() else None
+
+
+def _score_value(score):
+    """score as int 0-10, None when it is not a number"""
+    if isinstance(score, bool):
+        return None
+    if isinstance(score, (int, float)):
+        value = score
+    else:
+        m = re.match(r"\s*(\d+(?:\.\d+)?)", str(score or ""))
+        if not m:
+            return None
+        value = float(m.group(1))
+    return min(10, max(0, int(round(value))))
+
+
+def clean_selection(results, kind):
+    """keep the usable items of a selection answer, drop the ones that cannot be fixed"""
+    out = []
+    for item in results or []:
+        if not isinstance(item, dict):
+            continue
+        answer = _answer_text(item.get("answer"))
+        if answer is None:
+            continue
+        fixed = {**item, "answer": answer}
+        if kind == "relationship":
+            rel = str(item.get("relationship") or "").strip().lower()
+            if rel not in RELATIONSHIP_SCORES:
+                continue
+            fixed["relationship"] = rel
+        else:
+            score = _score_value(item.get("score"))
+            if score is None:
+                continue
+            fixed["score"] = score
+        out.append(fixed)
+    dropped = len(results or []) - len(out)
+    if dropped:
+        metrics.count("selection.items_dropped", dropped)
+        logger.info(f"selection: dropped {dropped} malformed item(s) of {len(results)}")
+    return out
+
+
+def parse_selection(results, llm_name):
+    """selection answer as a list of dicts, None when it cannot be parsed"""
+    if isinstance(results, list):
+        return [r for r in results if isinstance(r, dict)] or None
+    if not isinstance(results, str):
+        return None
+    try:
+        parsed = json.loads(results)
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if isinstance(parsed, list):
+            return [r for r in parsed if isinstance(r, dict)] or None
+    except (ValueError, TypeError):
+        pass
+    return as_dict_list(fix_json_quotes(results)) or as_dict_list(parse_json_output(results, llm_name))
+
+
 def get_llm_results(
-    prompt, query, documents, max_retries=2, llm=None, llm_name="llama3.1"
+    prompt, query, documents, max_retries=2, llm=None, llm_name="llama3.1", kind=None
 ):
-    def process_half(doc_half, max_retries=max_retries):
-        attempt = 0
-        while attempt <= max_retries:
-            logger.info(f"Attempt {attempt} to invoke {llm_name} ")
-            try:
-                chain = prompt | llm
-
-                # config={'callbacks': [ConsoleCallbackHandler()]}) for verbose
-                metrics.count("llm.api_calls")
-                if attempt:
-                    metrics.count("llm.retries")
-                results = chain.invoke({"query": query, "documents": doc_half})
-                results = results.content
-                # print(f"llm results={results}")
-                if results is None:
-                    logger.info("Received None result, retrying...")
-                    attempt += 1
-                    continue
-                elif isinstance(results, list) and all(
-                    isinstance(item, dict) for item in results
-                ):
-                    return results
-                elif isinstance(results, str):
-                    fixed_results = as_dict_list(fix_json_quotes(results))
-                    if fixed_results:
-                        return fixed_results
-                    else:
-                        try:
-                            results = as_dict_list(parse_json_output(results, llm_name))
-                            if results:
-                                return results
-                            else:
-                                logger.info(("failed to parse results"))
-                                attempt += 1
-                        except Exception as e:  # Broad exception handling for any error from fixing_parser
-                            logger.info(f"Error in fixing_parser: {e}", exc_info=True)
-                            # time.sleep(0.00005)
-                            attempt += 1
-                            continue  # Retry if fixing_parser parsing fails
-
-                # logger.info(f"Results \n{results} are not in the expected format after attempts to parse, retrying...")
-                else:
-                    logger.info(f"error in result {type(results)}")
-                    attempt += 1
-
-            except ValidationError as e:
-                logger.info(f"Validation Error: {e}")
-                attempt += 1
-                continue  # Retry on validation errors
-
-            except Exception as e:
-                logger.info(f"LLM Unexpected Error: {e}")
-                attempt += 1
-                if attempt > max_retries:
-                    logger.info(
-                        "Max retries reached without a valid response, returning None"
-                    )
-                    return None
-
+    """one selection call; kind "score" or "relationship" turns on the schema and the item check"""
+    use_schema = bool(kind) and structured_selection(llm_name)
+    attempt = 0
+    results = None
     start_times = time.time()
-    results = process_half(documents)
-
-    end_time = time.time()
-    logger.info(f"Total processing time: {end_time - start_times} seconds")
+    while attempt <= max_retries:
+        logger.info(f"Attempt {attempt} to invoke {llm_name} ")
+        try:
+            model = llm.bind(response_format=selection_schema(kind, documents)) if use_schema else llm
+            metrics.count("llm.api_calls")
+            if attempt:
+                metrics.count("llm.retries")
+            raw = (prompt | model).invoke({"query": query, "documents": documents}).content
+            parsed = parse_selection(raw, llm_name)
+            if parsed and kind:
+                parsed = clean_selection(parsed, kind)
+            if parsed:
+                results = parsed
+                break
+            logger.info("no valid items in the selection answer, retrying...")
+        except ValidationError as e:
+            logger.info(f"Validation Error: {e}")
+        except Exception as e:
+            logger.info(f"LLM Unexpected Error: {e}")
+            if use_schema and type(e).__name__ == "BadRequestError":
+                use_schema = False
+                metrics.count("selection.schema_refused")
+        attempt += 1
+    if results is None:
+        logger.info("Max retries reached without a valid response, returning None")
+    logger.info(f"Total processing time: {time.time() - start_times} seconds")
     return results
 
 
@@ -1783,13 +1849,7 @@ def pass_to_chat_llm_chain(
     # print(f"llm reranking for query={query} and top_candidates={top_candidates}")
     if threshold is None:
         threshold = accept_threshold()
-    relationship_scores = {
-        "synonym": 10,
-        "exact match": 10,
-        "highly relevant": 8,
-        "partially relevant": 6,
-        "not relevant": 0,
-    }
+    relationship_scores = RELATIONSHIP_SCORES
     # def calculate_final_score(doc,ranking_scores):
     #     try:
     #         normalized_label = create_document_string(doc)
@@ -1844,6 +1904,7 @@ def pass_to_chat_llm_chain(
                     documents=documents,
                     llm=model,
                     llm_name=llm_name,
+                    kind="score",
                 )
             if ranking_results:
                 ranking_scores.extend(ranking_results)
@@ -1867,6 +1928,7 @@ def pass_to_chat_llm_chain(
                         documents=documents,
                         llm=model,
                         llm_name=llm_name,
+                        kind="relationship",
                     )
                 if lp_results:
                     for res in lp_results:
