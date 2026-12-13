@@ -404,5 +404,54 @@ utils.canonical_output_columns(cols, _G())
 check("O1 columns normalised in place, names untouched", cols["Unit OMOP ID"] == ["8840", None]
       and cols["Unit Concept Code"] == ["ucum:mg/dL", None] and list(cols) == ["Unit OMOP ID", "Unit Concept Code", "Variable Concept Name"], cols)
 
+# ---------------- R1 malformed selection items ----------------
+from langchain_core.prompts import ChatPromptTemplate  # noqa: E402
+from langchain_core.runnables import RunnableLambda  # noqa: E402
+
+cs = llm_chain.clean_selection
+got = cs([{"answer": "a", "score": "8"}, {"answer": {"answer": "b"}, "score": 7.0}, {"answer": "c", "score": "score"},
+          {"score": 5}, "junk", {"answer": ["d"], "score": "10/10"}], "score")
+check("R1 scores coerced, nested answer unwrapped, bad items dropped",
+      got == [{"answer": "a", "score": 8}, {"answer": "b", "score": 7}, {"answer": "d", "score": 10}], got)
+got = cs([{"answer": "a", "relationship": "Exact Match"}, {"answer": "b"}, {"answer": "c", "relationship": "maybe"}], "relationship")
+check("R1 relationship lower-cased, missing or unknown dropped", got == [{"answer": "a", "relationship": "exact match"}], got)
+fmt = llm_chain.selection_schema("relationship", ["a", "b"])["json_schema"]["schema"]["items"]["properties"]
+check("R1 schema lists the candidates and the relationship labels", fmt["answer"]["enum"] == ["a", "b"]
+      and fmt["relationship"]["enum"] == list(llm_chain.RELATIONSHIP_SCORES), fmt)
+check("R1 schema only for LiteLLM models", llm_chain.structured_selection("litellm/x") and not llm_chain.structured_selection("llama3.1"))
+replies = iter(['[{"answer": "a", "score": "score"}]', '[{"answer": "a", "score": "9"}, {"answer": {"x": 1}, "score": 3}]'])
+fake_llm = RunnableLambda(lambda _: types.SimpleNamespace(content=next(replies)))
+got = llm_chain.get_llm_results(ChatPromptTemplate.from_messages([("human", "{query} {documents}")]), "q", ["a"],
+                                llm=fake_llm, llm_name="fake", kind="score")
+check("R1 answer without valid items is retried, then cleaned", got == [{"answer": "a", "score": 9}], got)
+check("R1 belief scores from cleaned items", llm_chain.calculate_belief_scores(got, 0.8, False) == {"a": 1.0})
+
+# ---------------- R2 a category is not mapped to its own variable ----------------
+asked = {}
+def fake_rank(query, docs, **k):
+    asked["query"], asked["ids"] = query, [d.metadata["sid"] for d in docs]
+    return [], False
+retriever.find_entity_in_db = lambda value, db: []
+retriever.retriever_docs = lambda *a, **k: [doc("Employment status", "4073163", domain="observation"),
+                                            doc("Employed", 4162944.0, domain="observation")]
+retriever.exact_match_found = lambda **k: []
+retriever.pass_to_chat_llm_chain = fake_rank
+retriever.vocab_graph = types.SimpleNamespace(answer_docs=lambda ids: [], rank_answers=lambda v, a: [])
+res = retriever.process_values_db("employment status", ["Employee"], None, "fake", domain="all", values_type="categories",
+                                  variable_ids=[4073163], variable_label="Employment", variable_names=["Employment status"])
+check("R2 variable concept removed from the answer candidates", asked.get("ids") == [4162944.0], asked)
+check("R2 ranking query names the variable and its concept", "answer to: Employment" in asked.get("query", "")
+      and "variable concept: Employment status" in asked["query"] and "not a valid answer" in asked["query"], asked)
+check("R2 nothing fits -> na", [m.label for m in res["Employee"]] == ["na"], res)
+retriever.retriever_docs = lambda *a, **k: [doc("Employment status", "4073163.0", domain="observation")]
+asked.clear()
+res = retriever.process_values_db("employment status", ["Employee"], None, "fake", domain="all", values_type="categories",
+                                  variable_ids=["4073163"], variable_label="Employment", variable_names=["Employment status"])
+check("R2 only the variable concept found -> na without an LLM call", not asked and [m.label for m in res["Employee"]] == ["na"], res)
+retriever.find_entity_in_db = lambda value, db: [types.SimpleNamespace(label="Employment status", omop_id=4073163)]
+res = retriever.process_values_db("employment status", ["Employee"], None, "fake", domain="all", values_type="categories",
+                                  variable_ids=[4073163], variable_label="Employment", variable_names=["Employment status"])
+check("R2 cached category equal to the variable concept is not used", [m.label for m in res["Employee"]] == ["na"], res)
+
 print(f"\n{len(failures)} failure(s)" + (": " + ", ".join(failures) if failures else ""))
 sys.exit(1 if failures else 0)

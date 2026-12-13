@@ -826,6 +826,8 @@ def temp_process_query_details_db(
                         variable_ids=[m.omop_id for m in (variable_label_matches or [])
                                       if getattr(m, "omop_id", None) not in (None, "na")],
                         variable_label=llm_query_obj.original_label or original_query_obj.original_label,
+                        variable_names=[m.label for m in (variable_label_matches or [])
+                                        if getattr(m, "omop_id", None) not in (None, "na")],
                     )
                     if llm_query_obj.categories
                     else {}
@@ -976,6 +978,30 @@ def cached_doc(match):
         "answer_of": "", "synonyms": ""})
 
 
+def concept_key(concept_id):
+    """concept id as text without a trailing .0"""
+    return str(concept_id).strip().split(".")[0]
+
+
+def without_variable(docs, own_ids):
+    """candidates that are not the variable's own concept"""
+    if not own_ids:
+        return docs
+    kept = [d for d in (docs or []) if concept_key(d.metadata.get("sid")) not in own_ids]
+    if len(kept) < len(docs or []):
+        metrics.count("category.variable_concept_removed", len(docs) - len(kept))
+    return kept
+
+
+def answer_query(value, variable_label, variable_names):
+    """ranking query for a category: the value, its variable and the variable's concept"""
+    text = f"{value}, answer to: {variable_label}"
+    if variable_names:
+        text += (f"\nvariable concept: {'; '.join(variable_names)}. "
+                 "The variable itself is not a valid answer.")
+    return text
+
+
 def parallel_values():
     """number of values of one variable mapped in parallel (CDE_PARALLEL_VALUES)"""
     try:
@@ -996,6 +1022,7 @@ def process_values_db(
     db: DataManager = None,
     variable_ids=None,
     variable_label=None,
+    variable_names=None,
 ):
     if isinstance(values, str):
         values = [values]
@@ -1008,6 +1035,7 @@ def process_values_db(
     if answers:
         logger.info(f"answer list of variable concept {variable_ids}: {len(answers)} answers")
     with_context = is_category and bool(variable_label) and category_context_query()
+    own_ids = {concept_key(i) for i in (variable_ids or [])} if is_category else set()
     NA = lambda: [RetrieverResultsModel(label="na", code="na", omop_id="na", vocab=None)]  # noqa: E731
 
     # 1. cache and answer list, in this thread (the row's sqlite connection may only be used by its own thread)
@@ -1024,6 +1052,10 @@ def process_values_db(
             logger.info(f"cached context {q_value!r} -> {result[0].label!r} has another name: ranked, not reused")
             metrics.count("cache.context_ranked_instead")
             cached_candidate = cached_doc(result[0])
+            result = []
+        if result and own_ids and concept_key(result[0].omop_id) in own_ids:
+            logger.info(f"cached category {q_value!r} is the variable's own concept: not used")
+            metrics.count("category.variable_concept_removed")
             result = []
         if result:
             logger.info(f"found value in RESERVOIR={q_value} = {result}")
@@ -1065,8 +1097,9 @@ def process_values_db(
         if cached_candidate is not None:
             value_results = [cached_candidate] + [d for d in (value_results or [])
                                                   if d.metadata.get("sid") != cached_candidate.metadata["sid"]]
+        value_results = without_variable(value_results, own_ids)
         if not value_results:
-            return None
+            return NA() if is_category else None
         value_results += contextaware_value_results
         if matched_docs := exact_match_found(query_text=q_value, documents=value_results, domain=domain):
             logger.info(f"Exact Matched docs for {q_value}: {matched_docs}")
@@ -1075,7 +1108,7 @@ def process_values_db(
             q_value_ = f"{q_value}, context: {main_term}"
         elif with_context or ranked_answers:
             # the category alone is ambiguous ("some problems"): give its variable
-            q_value_ = f"{q_value}, answer to: {variable_label or main_term}"
+            q_value_ = answer_query(q_value, variable_label or main_term, variable_names)
         else:
             q_value_ = q_value
         updated_results, _ = pass_to_chat_llm_chain(q_value_, value_results, llm_name=llm, domain=domain)

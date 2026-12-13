@@ -1000,6 +1000,51 @@
    "kind": "condition",
    "input": "voorgeschiedenis hartinfarct, data type: categorical, categorical values: 0=nee|1=ja, visit: baseline time",
    "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"myocardial infarction\", \"additional_entities\": [\"history of\"], \"categories\": [\"no\", \"yes\"], \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "number of cerebral microbleeds in the left thalamus, data type: numeric, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"number of cerebral microbleeds\", \"additional_entities\": [\"left thalamus\", \"magnetic resonance imaging of brain\"], \"categories\": null, \"unit\": null, \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "lacunar infarct in right basal ganglia, data type: categorical, categorical values: 0=absent|1=present, visit: visit 2/24 months",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"lacunar infarction\", \"additional_entities\": [\"right basal ganglia\", \"magnetic resonance imaging of brain\"], \"categories\": [\"absent\", \"present\"], \"unit\": null, \"visit\": \"follow-up 24 months\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "volume of left hippocampus (ml), data type: numeric, unit: ml, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"volume of hippocampus\", \"additional_entities\": [\"left hippocampus\", \"magnetic resonance imaging of brain\"], \"categories\": null, \"unit\": \"ml\", \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "SDNN during 24h ECG recording (ms), data type: numeric, unit: ms, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"heart rate variability sdnn\", \"additional_entities\": [\"24 hours\", \"ambulatory electrocardiographic monitoring\"], \"categories\": null, \"unit\": \"ms\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "mean heart rate during the night on 24h holter, data type: numeric, unit: bpm, visit: month 0/ baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"mean heart rate\", \"additional_entities\": [\"night-time\", \"ambulatory electrocardiographic monitoring\"], \"categories\": null, \"unit\": \"bpm\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "cortical thickness distal radius (HR-pQCT) (mm), data type: numeric, unit: mm, visit: phase 2 (follow-up visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"cortical bone thickness\", \"additional_entities\": [\"distal radius\", \"computed tomography\"], \"categories\": null, \"unit\": \"mm\", \"visit\": \"follow-up\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "trabecular volumetric BMD distal tibia measured with HR-pQCT (mg HA/cm3), data type: numeric, unit: mg HA/cm3, visit: visit1/baseline",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"trabecular bone mineral density\", \"additional_entities\": [\"distal tibia\", \"computed tomography\"], \"categories\": null, \"unit\": \"mg/cm3\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "central corneal thickness left eye (Scheimpflug) (µm), data type: numeric, unit: µm, visit: phase 1 (baseline visits)",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"central corneal thickness\", \"additional_entities\": [\"left eye\", \"pachymetry\"], \"categories\": null, \"unit\": \"µm\", \"visit\": \"baseline time\"}"
+  },
+  {
+   "kind": "imaging",
+   "input": "anterior chamber depth right eye measured with Pentacam (mm), data type: numeric, unit: mm, visit: follow-up 12 months",
+   "output": "{\"domain\": \"measurement\", \"base_entity\": \"anterior chamber depth\", \"additional_entities\": [\"right eye\"], \"categories\": null, \"unit\": \"mm\", \"visit\": \"follow-up 12 months\"}"
   }
  ]
 }
