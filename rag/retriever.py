@@ -18,6 +18,7 @@ from .llm_chain import pass_to_chat_llm_chain, extract_information
 # from .eval import evaluate_with_multiple_mappings
 from .py_model import QueryDecomposedModel, ProcessedResultsModel, RetrieverResultsModel
 from .study_context import understood_meaning
+from .visits import visit_terms
 from .sql import DataManager, plain_words
 from . import vocab_graph
 from .param import DB_FILE, MAPPING_FILE, LOG_FILE
@@ -534,13 +535,67 @@ def run_rows(fn, items, workers, timeout, on_timeout):
     for i in range(n):
         while not done[i].wait(1):
             if timeout and started[i] is not None and time.monotonic() - started[i] > timeout:
-                logger.error(f"Row {i} ({items[i][1].name if items[i][1] else ''}) exceeded {timeout}s; "
+                logger.error(f"Row {i} ({str(items[i])[:80]}) exceeded {timeout}s; "
                              f"left empty, run continues")
                 metrics.count("row.timeout")
                 results[i] = on_timeout(items[i])
                 done[i].set()
                 start_worker()  # replaces the stuck worker
     return results
+
+
+def variable_key(query_obj):
+    """variables with the same key are mapped once: everything the mapping reads, apart from the visit"""
+    label = " ".join(str(query_obj.original_label or query_obj.full_query or "").lower().split())
+    return (label, query_obj.unit, tuple(query_obj.categories or ()), query_obj.data_type, query_obj.formula,
+            None if query_obj.original_label else query_obj.name)
+
+
+def group_variables(data):
+    """rows of the same variable (at different visits) together: [(variable without visit, [(position, row)])]"""
+    groups = {}
+    for n, (_, query_obj) in enumerate(data):
+        key = variable_key(query_obj) if query_obj else n
+        groups.setdefault(key, []).append((n, query_obj))
+    out = []
+    for rows in groups.values():
+        first = rows[0][1]
+        if first is not None and first.visit:
+            first = first.model_copy(update={"visit": None,
+                                             "full_query": first.full_query.removesuffix(f", visit: {first.visit}")})
+        out.append((first, rows))
+    return out
+
+
+VISIT_FIELDS = (("Visit Concept Name", "label"), ("Visit Concept Code", "code"), ("Visit OMOP ID", "omop_id"))
+
+
+def map_visit(visit, retriever, llm_name, is_omop_data, topk):
+    """output fields of one text of the visits column: saved visits first, then search"""
+    db = DataManager(DB_FILE)
+    try:
+        matches = []
+        for part in [v.strip() for v in str(visit).split("|") if v.strip()]:
+            terms = visit_terms(part)
+            found = next((f for t in terms if (f := find_entity_in_db(t, db))), None)
+            if not found:
+                found = process_values_db("", [terms[-1]], retriever, llm_name, domain="visit", values_type="visit",
+                                          is_omop_data=is_omop_data, topk=topk, db=db).get(terms[-1])
+            matches += found or []
+    finally:
+        db.close_connection()
+    return {field: _utils._join_visits(matches, name) for field, name in VISIT_FIELDS}
+
+
+def result_of_row(result, query_obj, visits):
+    """result of the group for one of its rows: own name, label and visit"""
+    result = dict(result)
+    if query_obj is not None:
+        result["VARIABLE NAME"] = result["variable name"] = query_obj.name
+        if query_obj.visit:
+            result.update(visits.get(query_obj.visit) or {})
+            result["visits"] = query_obj.visit
+    return result
 
 
 def map_data(
@@ -563,8 +618,8 @@ def map_data(
     workers = parallel_rows()
 
     def map_one(item):
-        """Map one row; returns (result, training example or None)."""
-        query_obj = item[1]
+        """Map one group of the same variable; returns (result, training example or None)."""
+        query_obj, rows = item
         query_result, example = None, None
         # sqlite connections may only be used (and closed) by the thread that opened them:
         # each row opens its own connection to the cache (read only) and closes it when done
@@ -619,18 +674,26 @@ def map_data(
         finally:
             if row_db is not None:
                 row_db.close_connection()
-        metrics.count("row")
-        save_row(query_result)
+        metrics.count("row", len(rows))
+        for _, row in rows:
+            save_row(result_of_row(query_result, row, visits))
         return query_result, example
 
     # exactly one result per input item, in input order, so results can be written
     # back next to the input rows (failed rows get an empty placeholder result)
-    logger.info(f"Mapping {len(data)} rows, {workers} at a time (CDE_PARALLEL_ROWS)")
     timeout = row_timeout()
+    names = list(dict.fromkeys(q.visit for _, q in data if q and q.visit))
+    visits = dict(zip(names, run_rows(lambda v: map_visit(v, retriever, llm_name, is_omop_data, topk), names, workers,
+                                      timeout, on_timeout=lambda v: None)))
+    groups = group_variables(data)
+    logger.info(f"Mapping {len(data)} rows as {len(groups)} different variables and {len(names)} visits, "
+                f"{workers} at a time (CDE_PARALLEL_ROWS)")
     logger.info(f"Row time limit: {timeout or 'none'} s (CDE_ROW_TIMEOUT); finished rows: {ROWS_FILE}")
-    mapped = run_rows(map_one, data, workers, timeout,
-                      on_timeout=lambda item: (empty_result_for(item[1]), None))
-    results = [r for r, _ in mapped]
+    mapped = run_rows(map_one, groups, workers, timeout,
+                      on_timeout=lambda item: (empty_result_for(item[0]), None))
+    by_row = {n: result_of_row(result, row, visits)
+              for (_, rows), (result, _) in zip(groups, mapped) for n, row in rows}
+    results = [by_row[n] for n in range(len(data))]
     training_examples = [e for _, e in mapped if e]
 
     # end_time = time.time()

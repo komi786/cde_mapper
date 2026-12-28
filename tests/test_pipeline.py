@@ -626,7 +626,7 @@ else:
 # ---------------- R8 step 1 sees the text as written in the dictionary ----------------
 with open("case.csv", "w") as f:
     f.write("VariableName,VariableLabel,VarType,Categorical,Units,Visits\n"
-            "HTX,HTx yes/no at Baseline,int,0=No|1=LBBB,mU/L,Visit1\n")
+            "HTX,HTx yes/no at Baseline,int,0=No|1=LBBB,mU/L,Visit1/baseline\n")
 queries, _ = data_loader.load_data("case.csv", load_custom=True)
 q = queries[0][1]
 check("R8 text for the LLM keeps the case",
@@ -638,14 +638,26 @@ check("R8 label and categories for the search stay lower case",
 
 # ---------------- A codebase assessment 2026-12-27 ----------------
 from rag import py_model
-for given, wanted in [("anemia at visit month 12 Y/N", "anemia"), ("Dasi index at Month 12 visit", "Dasi index"),
-                      ("which Nitrate at visit 1 year", "which Nitrate"), ("ECG date at visit 3(at 1 month follow-up)", "ECG date"),
-                      ("SBP at baseline recumbent position", "SBP recumbent position"),
-                      ("physical part of sf36 at baseline at month12", "physical part of sf36"),
-                      ("death after at visit month 1", "death after at visit month 1"),
-                      ("days from inclusion to at visit month 1", "days from inclusion to at visit month 1"),
-                      ("at baseline", "at baseline"), ("anemia y/n", "anemia y/n"), ("treatment at home", "treatment at home")]:
-    check(f"A1 visit removed from {given!r}", data_loader.without_visit(given) == wanted, data_loader.without_visit(given))
+from rag import visits as rv
+for given, visit, wanted in [
+        ("anemia at visit month 12 Y/N", "month 12", "anemia"), ("Dasi index at Month 12 visit", "month 12", "Dasi index"),
+        ("which Nitrate at visit 1 year", "month 12", "which Nitrate"), ("digitalis at 3 year follow up", "Visit10/36months", "digitalis"),
+        ("ECG date at visit 3(at 1 month follow-up)", "Visit3/1month", "ECG date"), ("digitalis at end of study", "Visit99/endofstudy", "digitalis"),
+        ("SBP at baseline recumbent position", "month 0/ baseline", "SBP recumbent position"),
+        ("NT-proBNP 9 month follow-up", "9-month follow-up", "NT-proBNP"), ("anemia at month 6", "month 3", "anemia at month 6"),
+        ("death after at visit month 1", "month 1", "death after at visit month 1"),
+        ("weight 6 months before baseline visit", "baseline", "weight 6 months before baseline visit"),
+        ("taking ace prior to baseline", "prior baseline", "taking ace"), ("NSAID use before baseline", "prior baseline", "NSAID use"),
+        ("taking ace prior to baseline", "baseline", "taking ace prior to baseline"),
+        ("weight (kg) 6 months before baseline visit", "prior to baseline visit", "weight (kg) 6 months before baseline visit"),
+        ("edema before baseline Y/N", "month 0/ baseline", "edema before baseline Y/N"),
+        ("any oedema between baseline and month 1", "month 1", "any oedema between baseline and month 1"),
+        ("at baseline", "baseline", "at baseline"), ("anemia y/n", "baseline", "anemia y/n"),
+        ("treatment at home", "baseline", "treatment at home"), ("anemia at baseline", None, "anemia at baseline")]:
+    check(f"A1 {given!r} without its visit {visit!r}", rv.label_without_visit(given, visit) == wanted, rv.label_without_visit(given, visit))
+check("V1 visit names to look up", rv.visit_terms("Visit10/36months") == ["visit10/36months", "follow-up 3 years", "follow-up 36 months"]
+      and rv.visit_terms("Month 0/ baseline")[-1] == "baseline time" and rv.visit_terms("prior baseline") == ["prior baseline"]
+      and rv.visit_terms("study days") == ["study days"], str(rv.visit_terms("Visit10/36months")))
 
 nonisch = [doc("Nonischemic congestive cardiomyopathy", "1", vocab="snomed", domain="condition")]
 check("A2 opposite name is not an exact match",
@@ -710,6 +722,39 @@ for (a, b), wanted in {(1, 1): "same", (2, 1): "same meaning", (1, 2): "same mea
                        (6, 4): "narrower", (7, 8): "same test", (1, 4): "different"}.items():
     check(f"G2 comparison {a} {b} is {wanted}", g.comparison(a, b)[0] == wanted, str(g.comparison(a, b)))
 check("G2 the differing LOINC part is named", g.comparison(7, 8)[1] == "property", str(g.comparison(7, 8)))
+
+# ---------------- V2 the same variable at several visits is mapped once ----------------
+with open("visits.csv", "w") as f:
+    f.write("VariableName,VariableLabel,VarType,Categorical,Units,Visits\n"
+            "hb0,Haemoglobin at baseline,float,,g/dL,month 0/ baseline\nhb3,Haemoglobin at visit month 3,float,,g/dL,month 3\n"
+            "hbm,Haemoglobin at visit month 3,float,,mmol/L,month 3\ndm,Diabetes at baseline,int,0=no|1=yes,,month 0/ baseline\n"
+            "dm2,Diabetes at baseline,int,0=no|1=yes|2=unknown,,month 0/ baseline\nhb6,Haemoglobin at visit month 6,float,,g/dL,\n")
+rows, _ = data_loader.load_data("visits.csv", load_custom=True)
+seen, seen_visits = [], []
+old_mapping, old_visit = retriever.full_query_processing_db, retriever.map_visit
+
+
+def fake_mapping(query_text, **k):
+    seen.append(query_text)
+    return {"Variable Concept Code": f"code of {query_text.original_label} {query_text.unit}"}, query_text
+
+
+def fake_visit(visit, *a):
+    seen_visits.append(visit)
+    return {"Visit Concept Name": f"concept of {visit}"}
+
+
+retriever.full_query_processing_db, retriever.map_visit = fake_mapping, fake_visit
+out = retriever.map_data(rows, retriever=None, custom_data=True)
+retriever.full_query_processing_db, retriever.map_visit = old_mapping, old_visit
+check("V2 six rows, five variables", len(out) == 6 and len(seen) == 5, f"{len(out)} rows, {len(seen)} mapped")
+check("V2 each visit is mapped once", sorted(seen_visits) == ["month 0/ baseline", "month 3"], str(seen_visits))
+check("V2 the visit column is not sent with the variable", all("visit:" not in q.full_query and q.visit is None for q in seen))
+check("V2 every row keeps its own name", [r["VARIABLE NAME"] for r in out] == ["hb0", "hb3", "hbm", "dm", "dm2", "hb6"], str([r["VARIABLE NAME"] for r in out]))
+check("V2 rows of a group share the code, not the visit", out[0]["Variable Concept Code"] == out[1]["Variable Concept Code"]
+      and [r.get("Visit Concept Name") for r in out[:2]] == ["concept of month 0/ baseline", "concept of month 3"])
+check("V2 another unit is another variable", out[1]["Variable Concept Code"] != out[2]["Variable Concept Code"])
+check("V2 without a visits column the label keeps its visit", "month 6" in rows[5][1].full_query, rows[5][1].full_query)
 
 print(f"\n{len(failures)} failure(s)" + (": " + ", ".join(failures) if failures else ""))
 sys.exit(1 if failures else 0)

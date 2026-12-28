@@ -19,6 +19,7 @@ from rag.utils import (
 import datetime
 from rag.param import DATA_DIR, OUTPUT_DATA_PATH
 from rag.graph_omop import Omop
+from rag.visits import label_without_visit
 import csv
 import os
 import json
@@ -146,25 +147,6 @@ def normalize_data_type(vartype, has_categories=False, unit=None):
     if has_categories and kind in ("numeric", None):
         return "categorical"
     return kind
-
-
-# "at baseline", "at visit month 18", "at month12", also twice in a row ("at baseline at 1 month follow-up");
-# kept after a word that needs it ("death after at visit month 1")
-_VISIT_TIME = r"(?:\s*(?:visit|month|time)(?![a-z]))?(?:\s*\d+\b)?(?:\s*(?:months?|years?)\b)?(?:\s*(?:follow[- ]?up|visit)\b)?"
-VISIT_IN_LABEL = re.compile(
-    r"(?<!\bafter )(?<!\bbefore )(?<!\bbetween )(?<!\band )(?<!\bto )(?<!\bsince )(?<!\buntil )"
-    r"\bat\s+(?:visit|baseline|month)(?![a-z])" + _VISIT_TIME
-    + r"(?:\s*\(?\bat\s+(?:(?:visit|baseline|month)(?![a-z])|(?=\d+\s*months?\b))" + _VISIT_TIME + r"\)?)*",
-    re.I)
-
-
-def without_visit(label):
-    """label without its visit and a yes/no mark behind it; unchanged when nothing else is left"""
-    label = " ".join(label.split())
-    short = " ".join(VISIT_IN_LABEL.sub(" ", label).split())
-    if short != label:
-        short = re.sub(r"\s*\(?\by/n\)?$", "", short, flags=re.I)
-    return short.strip(" ,;:-") or label if short != label else label
 
 
 def custom_data_loader(source_path):
@@ -329,7 +311,7 @@ def custom_data_loader(source_path):
 
             # Construct the 'full_query' string
             # the visit has its own column: drop it from the label, keep the text around it
-            written_label = without_visit(written_label)
+            written_label = label_without_visit(written_label, visits)
             label = written_label.lower()
             
 
