@@ -12,21 +12,28 @@ import threading
 
 import numpy as np
 
+LOINC_PARTS = ["Has component", "Has property", "Has system", "Has time aspect", "Has scale type"]
 RELATIONSHIPS = [
     "Is a", "Subsumes",                       # hierarchy: candidate expansion, near misses, review, hard negatives
     "Has Answer", "Has precoord pair",        # answer lists of questions: categorical values
     "Panel contains", "Contained in panel",   # questionnaire/panel -> its items: item search within the instrument
     "ATC - RxNorm pr lat",                    # ATC 5th code -> its RxNorm ingredient: one drug in two vocabularies
+    "SNOMED - RxNorm eq", "SNOMED - ATC eq",  # same meaning in two vocabularies
+    *LOINC_PARTS,                             # component, unit type, specimen, time and scale of a LOINC test
+    "Maps to value",                          # answer part of a non-standard concept
 ]
+# non-standard or deprecated concept -> the concept to use instead; only these may start at a deprecated concept
+REPLACEMENTS = ["Maps to", "Concept replaced by", "Concept same_as to"]
+SAME_MEANING = ["ATC - RxNorm pr lat", "SNOMED - RxNorm eq", "SNOMED - ATC eq"]
 ENGLISH = "4180186"
 DEFAULT_PATH = os.path.join("resources", "vocab", "omop_graph.npz")
 # left out: drug product levels (branded, quantified, boxes, packs, marketed products, suppliers),
-# vocabularies never used for clinical variables, and deprecated concepts
+# vocabularies never used for clinical variables, and deprecated concepts without a replacement
 DROP_DRUG_CLASSES = {"Marketed Product", "Branded Drug Box", "Branded Drug", "Branded Drug Comp", "Branded Drug Form",
                      "Clinical Drug Box", "Quant Branded Drug", "Quant Branded Box", "Quant Clinical Drug",
                      "Quant Clinical Box", "Branded Dose Group", "Branded Pack", "Clinical Pack", "Branded Pack Box",
                      "Clinical Pack Box", "Supplier"}
-DROP_VOCABS = {"OSM", "SNOMED Veterinary", "OMOP Genomic"}
+DROP_VOCABS = {"OSM", "SNOMED Veterinary"}
 ICARE_REL = {"is a": ("Is a", "Subsumes"), "maps to": ("Is a", "Subsumes")}  # local concept under its standard one
 CATEGORICAL = ("vocab", "domain", "class", "std")
 
@@ -63,8 +70,9 @@ def build(athena_dir, icare_path, out_path):
 
     c = read("CONCEPT.csv", usecols=["concept_id", "concept_name", "domain_id", "vocabulary_id", "concept_class_id",
                                      "concept_code", "standard_concept", "invalid_reason"])
-    keep = ((c.invalid_reason == "") & ~c.vocabulary_id.isin(DROP_VOCABS)
+    keep = (~c.vocabulary_id.isin(DROP_VOCABS)
             & ~(c.vocabulary_id.isin(["RxNorm", "RxNorm Extension"]) & c.concept_class_id.isin(DROP_DRUG_CLASSES)))
+    deprecated = set(c.concept_id[keep & (c.invalid_reason != "")].astype(int))
     print(f"concepts kept {int(keep.sum()):,}, left out {int((~keep).sum()):,}")
     c = c[keep]
     concepts = {int(i): (n, v, d, k, code, s) for i, n, v, d, k, code, s in
@@ -72,14 +80,22 @@ def build(athena_dir, icare_path, out_path):
                     c.standard_concept)}
     del c
 
-    wanted = {r.lower(): r for r in RELATIONSHIPS}
-    rel = {r: collections.defaultdict(list) for r in RELATIONSHIPS}
+    names = RELATIONSHIPS + REPLACEMENTS
+    wanted = {r.lower(): r for r in names}
+    rel = {r: collections.defaultdict(list) for r in names}
     for ch in read("CONCEPT_RELATIONSHIP.csv", usecols=["concept_id_1", "concept_id_2", "relationship_id",
                                                         "invalid_reason"], chunksize=5_000_000):
         ch = ch[(ch.invalid_reason == "") & ch.relationship_id.str.lower().isin(wanted)]
         for a, b, r in zip(ch.concept_id_1.astype(int), ch.concept_id_2.astype(int), ch.relationship_id):
-            if a != b and a in concepts and b in concepts:
-                rel[wanted[r.lower()]][a].append(b)
+            r = wanted[r.lower()]
+            if a != b and a in concepts and b in concepts and b not in deprecated \
+                    and (a not in deprecated or r in REPLACEMENTS):
+                rel[r][a].append(b)
+    replaced = {a for r in REPLACEMENTS for a in rel[r]}
+    for i in deprecated - replaced:
+        del concepts[i]
+    deprecated &= replaced
+    print(f"deprecated concepts kept for their replacement {len(deprecated):,}")
 
     n_icare = 0
     if icare_path:
@@ -101,7 +117,7 @@ def build(athena_dir, icare_path, out_path):
         ch = ch[ch.language_concept_id == ENGLISH]
         for i, s in zip(ch.concept_id.astype(int), ch.concept_synonym_name):
             rec = concepts.get(i)
-            if rec:
+            if rec and i not in deprecated:
                 s = " ".join(s.split())
                 if s.lower() != rec[0].lower() and s not in synonyms[i]:
                     synonyms[i].append(s)
@@ -117,7 +133,8 @@ def build(athena_dir, icare_path, out_path):
     syn_lists = [synonyms.get(int(i), []) for i in ids]
     out["syn_ptr"], _ = _pack_csr([range(len(x)) for x in syn_lists], len(ids))
     out["syn_text"], out["syn_off"] = _pack_text([s for x in syn_lists for s in x])
-    out["relations"] = np.array([r for r in RELATIONSHIPS if rel[r]], dtype=str)
+    out["deprecated"] = np.array([int(i) in deprecated for i in ids], dtype=bool)
+    out["relations"] = np.array([r for r in names if rel[r]], dtype=str)
     for r in out["relations"]:
         lists = [list(dict.fromkeys(row[b] for b in rel[r].get(int(i), ()))) for i in ids]
         out[f"rel_{r}_ptr"], out[f"rel_{r}_idx"] = _pack_csr(lists, len(ids))
@@ -137,6 +154,7 @@ class VocabGraph:
         self._a = a
         self.ids = a["ids"]
         self.relationships = [str(r) for r in a["relations"]]
+        self.deprecated = a.get("deprecated", np.zeros(len(self.ids), dtype=bool))
         self._tables = {f: [str(x) for x in a[f"{f}_table"]] for f in CATEGORICAL}
 
     def __len__(self):
@@ -175,6 +193,7 @@ class VocabGraph:
         d = {"id": int(self.ids[k]), "name": self._text("name", k), "code": self._text("code", k)}
         for f in CATEGORICAL:
             d[f] = self._tables[f][self._a[f"{f}_code"][k]]
+        d["deprecated"] = bool(self.deprecated[k])
         d["synonyms"] = self.synonyms(concept_id)
         return d
 
@@ -194,6 +213,41 @@ class VocabGraph:
 
     def answers(self, question_id):
         return list(dict.fromkeys(self.related(question_id, "Has Answer") + self.related(question_id, "Has precoord pair")))
+
+    def standard(self, concept_id):
+        """standard concepts of a concept: itself, or the ones it maps to"""
+        c = self.concept(concept_id)
+        if c is None or c["std"] == "S":
+            return [] if c is None else [c["id"]]
+        for r in REPLACEMENTS:
+            if found := self.related(concept_id, r):
+                return found
+        return [c["id"]]
+
+    def same_meaning(self, a, b):
+        """the two concepts are one concept in two vocabularies"""
+        return any(self.related(x, r) == [int(y)] for x, y in ((a, b), (b, a)) for r in SAME_MEANING)
+
+    def comparison(self, expected, got):
+        """how two concepts relate: (same | same standard | same meaning | broader | narrower | same test | different, detail)"""
+        expected, got = int(expected), int(got)
+        if expected == got:
+            return "same", ""
+        if expected not in self or got not in self:
+            return "different", "not in the graph"
+        if set(self.standard(expected)) == set(self.standard(got)):
+            return "same standard", self.name(self.standard(expected)[0])
+        if self.same_meaning(expected, got):
+            return "same meaning", ""
+        if got in self.parents(expected):
+            return "broader", ""
+        if got in self.children(expected):
+            return "narrower", ""
+        parts = {r: (self.related(expected, r), self.related(got, r)) for r in LOINC_PARTS}
+        x, y = parts["Has component"]
+        if x and x == y and self.concept(expected)["vocab"] == self.concept(got)["vocab"] == "LOINC":
+            return "same test", ", ".join(r.replace("Has ", "") for r, (m, n) in parts.items() if m != n) or "method"
+        return "different", ""
 
     def parents(self, concept_id):
         return self.related(concept_id, "Is a")

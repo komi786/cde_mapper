@@ -7,6 +7,7 @@ from langchain_core.prompts import (
     HumanMessagePromptTemplate,
 )
 # import tiktoken
+from .study_context import with_study_context
 from .utils import load_mapping, global_logger as logger
 from pydantic.v1 import ValidationError
 from langchain_core.output_parsers import JsonOutputParser
@@ -475,8 +476,8 @@ def get_labels(query: List[QueryDecomposedModel]):
 #         return None
 
 
-def decomposition_text(text: str, name: str = None) -> str:
-    """same text format for the query and the few-shot example inputs"""
+def decomposition_text(text: str, name: str = None, keep_case: bool = False) -> str:
+    """same text format for the query and the few-shot example inputs; keep_case for the text sent to the LLM"""
     t = " ".join(str(text or "").split())
     if name and t.lower().startswith(str(name).lower() + ":"):
         t = t[len(str(name)) + 1:]
@@ -489,6 +490,8 @@ def decomposition_text(text: str, name: str = None) -> str:
     t = re.sub(r"(categorical values: )([^,]*)", labels_only, t, flags=re.I)
     t = re.sub(r"(unit: )\(([^)]*)\)", r"\1\2", t, flags=re.I)
     t = t.strip()
+    if keep_case:
+        return t
     # everything in lower case except the unit, whose case carries meaning (mU = milliunit, MU = megaunit)
     m = re.search(r", unit: (.*?)(?=, (?:visit|formula|data type|categorical values): |$)", t)
     low = t.lower()
@@ -677,7 +680,8 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                 return None
             # examples and query in the same text format (decomposition_text)
             examples = [{**e, "input": decomposition_text(e["input"])} for e in raw_examples]
-            query_text = decomposition_text(query.full_query, query.name)
+            query_text = decomposition_text(query.full_query, query.name)  # to find examples
+            written_text = decomposition_text(query.full_query, query.name, keep_case=True)
             logger.info(f"examples length={len(examples)} ({selector_key})")
             with metrics.timed("examples.select"):
                 select_examples = get_relevant_examples(
@@ -860,7 +864,7 @@ def extract_information(query: QueryDecomposedModel, model_name=LLM_ID, prompt=N
                     # send the plain query text (same format as the few-shot examples), not the
                     # object dump: that dump pre-filled base_entity with the raw label, which the
                     # model then copied
-                    result = chain.invoke({"input": query_text})
+                    result = chain.invoke({"input": with_study_context(written_text)})
                 logger.info(f"Time taken for extract information={time.time()-start_time} for result={result}")
                 if isinstance(result, dict) or readable_decomposition(getattr(result, "content", None)):
                     break
@@ -1427,13 +1431,14 @@ def align_answers(results, documents):
 
 
 def disambiguate_same_names(docs):
-    """candidates with the same name but different concepts get their code and parent added"""
+    """same-named candidates get their code and parent added, ATC groups the two classes above them"""
     norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
     groups = defaultdict(set)
     for d in docs:
         groups[norm(d.metadata.get("label"))].add(str(d.metadata.get("sid")))
     shared = {k for k, ids in groups.items() if len(ids) > 1}
-    if not shared:
+    is_atc = lambda d: str(d.metadata.get("vocab", "")).lower() == "atc"  # noqa: E731
+    if not shared and not any(is_atc(d) for d in docs):
         return docs
     try:
         from . import vocab_graph
@@ -1441,19 +1446,29 @@ def disambiguate_same_names(docs):
     except Exception:
         graph = None
     for d in docs:
-        if norm(d.metadata.get("label")) not in shared:
+        same_name = norm(d.metadata.get("label")) in shared
+        if not same_name and not is_atc(d):
             continue
-        parts = [f"{str(d.metadata.get('vocab', '')).upper()} {d.metadata.get('scode', '')}".strip()]
+        parts = [f"{str(d.metadata.get('vocab', '')).upper()} {d.metadata.get('scode', '')}".strip()] if same_name else []
         try:
             cid = int(str(d.metadata.get("sid")).split(".")[0])
-            parents = graph.parents(cid) if graph is not None and cid in graph else []
-            if parents:
-                parts.append(f"under: {graph.name(parents[0])}")
+            above = []
+            while (graph is not None and len(above) < (2 if is_atc(d) else 1) and cid in graph
+                   and (parents := graph.parents(cid))):
+                cid = parents[0]
+                above.append(graph.name(cid))
+            if above:
+                parts.append(f"under: {' < '.join(above)}")
         except (TypeError, ValueError):
             pass
-        d.metadata["display"] = f"{d.metadata.get('label')} [{'; '.join(p for p in parts if p)}]"
-    metrics.count("selection.same_name_disambiguated")
+        if parts:
+            d.metadata["display"] = f"{d.metadata.get('label')} [{'; '.join(p for p in parts if p)}]"
+    if shared:
+        metrics.count("selection.same_name_disambiguated")
     return docs
+
+
+GOOD_SCORE = 7  # "broader but correct" on the scale of the ranking prompt
 
 
 def calculate_belief_scores(ranking_scores, base_threshold, exact_match_found):
@@ -1483,6 +1498,11 @@ def calculate_belief_scores(ranking_scores, base_threshold, exact_match_found):
             normalized_score if normalized_score >= base_threshold else 0
         )
 
+    # a good best candidate is kept, also when a worse one got a single higher score
+    averages = {a: sum(s) / len(s) for a, s in belief_scores.items()}
+    best = max(averages, key=averages.get)
+    if averages[best] >= GOOD_SCORE:
+        final_belief_scores[best] = max(final_belief_scores[best], base_threshold)
     # logger.info(f"Belief Scores={final_belief_scores}")
     return final_belief_scores
 
@@ -1958,6 +1978,10 @@ def pass_to_chat_llm_chain(
             combined_scores, threshold, exact_match_found=exact_match_found
         )
         if avg_belief_scores is None:
+            if ranking_scores or link_predictions_results:
+                # scored and rejected, unlike a call without an answer
+                for doc in top_candidates:
+                    doc.metadata["belief_score"] = 0
             return [], False
         sorted_belief_scores = sorted(
             avg_belief_scores.items(), key=lambda item: item[1], reverse=True

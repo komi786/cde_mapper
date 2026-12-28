@@ -11,8 +11,9 @@ import pandas as pd
 # from simstring.measure.cosine import CosineMeasure
 # from simstring.database.dict import DictDatabase
 # from simstring.searcher import Searcher
-from rapidfuzz import process, fuzz
+from .sql import plain_words
 from .py_model import RetrieverResultsModel, ProcessedResultsModel, QueryDecomposedModel
+from functools import lru_cache
 from itertools import chain
 import csv
 # import tiktoken
@@ -424,7 +425,7 @@ def post_process_candidates(candidates: List[Document], max=1):
             "label": label,
             "domain": f"{doc.metadata['domain']}",
             # "concept_class": f"{doc.metadata['concept_class']}",
-            "code": f"{doc.metadata['vocab']}:{doc.metadata['scode']}",
+            "code": f"{code_prefix(doc.metadata['vocab'])}:{doc.metadata['scode']}",
             # OMOP ids are numeric; public datasets store CUIs such as "c565162|121210"
             "omop_id": to_int_if_numeric(doc.metadata["sid"]),
             "vocab": doc.metadata["vocab"],
@@ -679,10 +680,10 @@ def save_result_to_jsonl(array: Iterable[dict], file_path: str) -> None:
 
 
 def convert_db_result(result) -> RetrieverResultsModel:
-
+    prefix, colon, code = str(result[3]).partition(":")
     result_dict = {
             "label": str(result[2]), # Baseline time
-            "code": str(result[3]),  # loinc:64103-5
+            "code": f"{code_prefix(prefix)}:{code}" if colon else prefix,  # loinc:64103-5
             "omop_id": int(result[4]),  # 40766819
             "score": 10.0,
             "domain": "",
@@ -836,8 +837,6 @@ def add_result_to_training_data(data: list, training_data_file: str, domain: str
         )
 
 
-# fuzz.ratio cutoff for treating a candidate label as the same term as the query
-EXACT_MATCH_CUTOFF = 95.0
 NUMBER_PATTERN = re.compile(r"\d+(?:\.\d+)?")
 
 
@@ -849,40 +848,24 @@ def exact_match_found(query_text, documents, domain=None):
     if not query_text or not documents:
         return []
     query_text = query_text.lower()
-    # Check if there is a high score match
-    for doc in documents:
-        if "score" in doc.metadata and doc.metadata["score"] >= 0.95:
-            return [doc]
-
-    label_to_docs = {}
-    for doc in documents:
-        label = doc.metadata.get("label", None)
-        if label:
-            label_to_docs.setdefault(normalize_label(label), []).append(doc)
-
-    # process.extract returns (label, score, index) tuples. A plain ratio on normalised
-    # text is used instead of WRatio, which scores substrings ("diabetes" vs
-    # "type 2 diabetes mellitus") at 90 and is therefore not an exact-match test.
-    results = process.extract(
-        normalize_label(query_text),
-        list(label_to_docs),
-        scorer=fuzz.ratio,
-        score_cutoff=EXACT_MATCH_CUTOFF,
-        limit=10,
-    )
-    # numbers must agree exactly: "follow-up 3 months" is not "follow-up 6 months"
-    query_numbers = set(NUMBER_PATTERN.findall(query_text))
+    # the same words, not similar spelling: "ischemic ..." and "nonischemic ..." are 96% similar
+    query_words = plain_words(query_text)
+    if not query_words:
+        return []
 
     # Select vocabulary (None when no vocabulary rules are configured)
     selected_vocab = select_vocabulary(query_text, domain=domain)
 
     matched_docs = [
         doc
-        for label, _score, _index in results
-        for doc in label_to_docs[label]
-        if set(NUMBER_PATTERN.findall(doc.metadata["label"].lower())) == query_numbers
+        for doc in documents
+        if doc.metadata.get("label") and plain_words(doc.metadata["label"]) == query_words
         and (selected_vocab is None or doc.metadata.get("vocab") in selected_vocab)
     ]
+
+    # the identical spelling before a plural: "other" is not "others"
+    identical = [doc for doc in matched_docs if normalize_label(doc.metadata["label"]) == normalize_label(query_text)]
+    matched_docs = identical or matched_docs
 
     if len(matched_docs) > 1 and selected_vocab is not None:
         if query_text in DEFAULT_QUALIFIER_VALUES:
@@ -1578,19 +1561,37 @@ def print_docs(docs):
         print(f"{res.metadata['label']}:{res.metadata['domain']}")
 
 
-def filter_irrelevant_domain_candidates(docs, domain) -> List[RetrieverResultsModel]:
-    select_vocabs = select_vocabulary(domain=domain)
-    print(f"Selected vocabularies for domain '{domain}': {select_vocabs}")
-    if select_vocabs is None:
-        return docs
-    # Filter documents based on selected vocabularies
-    docs_ = [doc for doc in docs if doc.metadata["vocab"] in select_vocabs]
-    # If no documents match, add 'snomed' to the vocabularies and filter again
-    if not docs_:
-        # a list, not a chain iterator: `in` would consume the iterator after the first doc
-        combined_vocabs = list(chain(["snomed"], select_vocabs))
-        docs_ = [doc for doc in docs if doc.metadata["vocab"] in combined_vocabs]
-    return docs_
+def search_vocabularies(domain, choice="first"):
+    """vocabularies to search for a type, from the mapping file (None when the type is not listed)"""
+    rules = (load_vocabulary_cached() or {}).get("search", {}).get("types", {})
+    return rules.get(domain, {}).get(choice)
+
+
+def code_prefix(vocab):
+    """vocabulary name as written in front of a code in the dictionaries"""
+    prefixes = (load_vocabulary_cached() or {}).get("search", {}).get("code_prefix", {})
+    return prefixes.get(str(vocab).strip().lower(), vocab)
+
+
+def unmarked_vocabularies():
+    """vocabularies whose concepts carry no standard mark"""
+    return (load_vocabulary_cached() or {}).get("search", {}).get("without_standard_mark", [])
+
+
+@lru_cache(maxsize=1)
+def load_vocabulary_cached():
+    """vocabulary rules, read once"""
+    return load_vocabulary(MAPPING_FILE)
+
+
+def candidate_rounds(docs, domain):
+    """candidates of the preferred vocabularies, then the other ones found; empty groups are left out"""
+    vocabs = select_vocabulary(domain=domain)
+    if vocabs is None:
+        return [docs] if docs else []
+    preferred = [doc for doc in docs if doc.metadata["vocab"] in vocabs]
+    others = [doc for doc in docs if doc.metadata["vocab"] not in vocabs]
+    return [group for group in (preferred, others) if group]
 
 
 def pretty_print_docs(docs) -> None:
@@ -1951,13 +1952,14 @@ def canonical_output_columns(columns, graph=None):
 def append_results_to_csv(input_file, results, logger:any, output_file_path=None, llm_id: str = "") -> pd.DataFrame:
     """add the mapping columns to the input dictionary and save it as <input>_mapped.csv"""
 
-    output_suffix = f"_{llm_id}_mapped.csv"
-    df = pd.read_csv(input_file)
+    from .data_loader import normalize_columns, read_dictionary_file
+
+    df = read_dictionary_file(input_file)  # read as the loader reads it: Excel, other separators, encodings
 
     # Preserve original column names for renaming
     original_columns = df.columns.tolist()
     # same normalisation as custom_data_loader so the variable names line up
-    df.columns = df.columns.str.lower().str.strip()
+    df.columns = normalize_columns(df.columns)
 
     # Create a map from variable name to result
     result_map = {res.get("VARIABLE NAME", "").lower(): res for res in results if res.get("VARIABLE NAME")}
@@ -2085,20 +2087,18 @@ def save_results_for_eval(queries, results, output_file_path: str) -> None:
 
 
 def remove_repeated_phrases(text):
+    """drop a phrase only when it directly follows itself ("at month 18 at month 18")"""
     words = text.split()
-    result = []
-    seen_phrases = set()
-
     i = 0
     while i < len(words):
-        phrase = words[i]
-        # Check if we are at the last word or the next word is not the same phrase
-        if phrase not in seen_phrases:
-            result.append(phrase)
-            seen_phrases.add(phrase)
-        i += 1
-
-    return " ".join(result)
+        for n in range((len(words) - i) // 2, 0, -1):
+            phrase = words[i:i + n]
+            if [w.lower() for w in phrase] == [w.lower() for w in words[i + n:i + 2 * n]] and any(c.isalpha() for c in "".join(phrase)):
+                del words[i + n:i + 2 * n]
+                break
+        else:
+            i += 1
+    return " ".join(words)
 
 
 def extract_visit_number(visits_string):

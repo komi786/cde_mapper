@@ -148,6 +148,25 @@ def normalize_data_type(vartype, has_categories=False, unit=None):
     return kind
 
 
+# "at baseline", "at visit month 18", "at month12", also twice in a row ("at baseline at 1 month follow-up");
+# kept after a word that needs it ("death after at visit month 1")
+_VISIT_TIME = r"(?:\s*(?:visit|month|time)(?![a-z]))?(?:\s*\d+\b)?(?:\s*(?:months?|years?)\b)?(?:\s*(?:follow[- ]?up|visit)\b)?"
+VISIT_IN_LABEL = re.compile(
+    r"(?<!\bafter )(?<!\bbefore )(?<!\bbetween )(?<!\band )(?<!\bto )(?<!\bsince )(?<!\buntil )"
+    r"\bat\s+(?:visit|baseline|month)(?![a-z])" + _VISIT_TIME
+    + r"(?:\s*\(?\bat\s+(?:(?:visit|baseline|month)(?![a-z])|(?=\d+\s*months?\b))" + _VISIT_TIME + r"\)?)*",
+    re.I)
+
+
+def without_visit(label):
+    """label without its visit and a yes/no mark behind it; unchanged when nothing else is left"""
+    label = " ".join(label.split())
+    short = " ".join(VISIT_IN_LABEL.sub(" ", label).split())
+    if short != label:
+        short = re.sub(r"\s*\(?\by/n\)?$", "", short, flags=re.I)
+    return short.strip(" ,;:-") or label if short != label else label
+
+
 def custom_data_loader(source_path):
     """load a data dictionary, returns (queries, is_mapped)"""
     try:
@@ -203,18 +222,18 @@ def custom_data_loader(source_path):
         try:
             # Extract and process the 'VARIABLE LABEL' field
             # print(f"Row: {row}")
-            label = (
-                str(row.get("variablelabel", "")).lower().strip() if pd.notna(row.get("variablelabel")) else None
+            written_label = (  # as in the dictionary; only the text for the LLM keeps the case
+                str(row.get("variablelabel", "")).strip() if pd.notna(row.get("variablelabel")) else None
             )
             name = (
                 str(row.get("variablename", "")).lower().strip()
                 if pd.notna(row.get("variablename"))
                 else None
             )
-            if not label:  # no label: use the definition, otherwise skip the row
+            if not written_label:  # no label: use the definition, otherwise skip the row
                 definition = row.get("definition")
-                label = str(definition).lower().strip() if pd.notna(definition) else None
-            if not label:
+                written_label = str(definition).strip() if pd.notna(definition) else None
+            if not written_label:
                 skipped.append(name or f"row {index + 2}")
                 continue
             # defintion_raw = row.get("definition", None)
@@ -232,7 +251,7 @@ def custom_data_loader(source_path):
                     {"line": index + 2, "variablename": name, "categorical": str(categorical_raw), "problem": problem}
                 )
             categories = (
-                [f"{code}={cat_label}".lower() for code, cat_label in category_pairs] if category_pairs else None
+                [f"{code}={cat_label}" for code, cat_label in category_pairs] if category_pairs else None
             )
             # visits = None
             # Handle 'UNITS' field
@@ -304,18 +323,19 @@ def custom_data_loader(source_path):
             # Handle 'Formula' field
             formula_raw = row.get("formula", None)
             formula = (
-                str(formula_raw).lower().strip() if pd.notna(formula_raw) else None
+                str(formula_raw).strip() if pd.notna(formula_raw) else None
             )
             # visits = f"at {visits}" if visits else None
 
             # Construct the 'full_query' string
-            # remove string starting from at visit and remaining string from there from label
-            label = re.split(r"\bat\s+(visit|baseline|month)[^\w]*", label)[0].strip()
+            # the visit has its own column: drop it from the label, keep the text around it
+            written_label = without_visit(written_label)
+            label = written_label.lower()
             
 
             # Construct the 'full_query' string
             data_type = normalize_data_type(row.get("vartype", None), bool(categories), unit)
-            full_query = f"{name}: {label}"
+            full_query = f"{name}: {remove_repeated_phrases(written_label)}"
             if data_type:
                 full_query += f", data type: {data_type}"
             if formula:
@@ -326,19 +346,18 @@ def custom_data_loader(source_path):
                 full_query += f", unit: {unit}"
             if visits:
                 full_query += f", visit: {visits}"
-            full_query = remove_repeated_phrases(full_query)
             base_entity = (
-                f"{label} calculated with formula:{formula}" if formula else f"{label}"
+                f"{label} calculated with formula:{formula.lower()}" if formula else f"{label}"
             )
             # base_entity = f"{base_entity} {visits}" if visits else base_entity
             # Create a dictionary for the QueryDecomposedModel
             query_dict = {
                 "name": name,
-                "full_query": full_query.strip(),  # parts are lower-cased above; the unit keeps its case
+                "full_query": full_query.strip(),  # written as in the dictionary
                 "base_entity": base_entity.strip().lower(),
                 "categories": [cat_label.strip().lower() for _, cat_label in category_pairs] if category_pairs else [],
                 "unit": unit,
-                "formula": formula,
+                "formula": formula.lower() if formula else None,
                 "domain": "all",
                 "visit": visits,
                 "rel": None,

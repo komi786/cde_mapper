@@ -1045,6 +1045,26 @@
    "kind": "imaging",
    "input": "anterior chamber depth right eye measured with Pentacam (mm), data type: numeric, unit: mm, visit: follow-up 12 months",
    "output": "{\"domain\": \"measurement\", \"base_entity\": \"anterior chamber depth\", \"additional_entities\": [\"right eye\"], \"categories\": null, \"unit\": \"mm\", \"visit\": \"follow-up 12 months\"}"
+  },
+  {
+   "kind": "event",
+   "input": "time from randomisation to myocardial infarction, data type: numeric, unit: days",
+   "output": "{\"domain\": \"condition_occurrence\", \"base_entity\": \"myocardial infarction\", \"additional_entities\": [\"time to event\", \"from randomization\"], \"categories\": null, \"unit\": \"days\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "time - admission to coronary angiography, data type: numeric, unit: hours",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"coronary angiography\", \"additional_entities\": [\"time to event\", \"from hospital admission\"], \"categories\": null, \"unit\": \"hours\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "duration of follow-up from enrolment to last visit, data type: numeric, unit: weeks",
+   "output": "{\"domain\": \"observation\", \"base_entity\": \"follow-up time\", \"additional_entities\": [\"from enrollment\"], \"categories\": null, \"unit\": \"weeks\", \"visit\": null}"
+  },
+  {
+   "kind": "event",
+   "input": "interval between first and second echocardiogram, data type: numeric, unit: weeks",
+   "output": "{\"domain\": \"procedure_occurrence\", \"base_entity\": \"echocardiography\", \"additional_entities\": [\"time to event\", \"from first echocardiography\"], \"categories\": null, \"unit\": \"weeks\", \"visit\": null}"
   }
  ]
 }

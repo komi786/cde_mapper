@@ -42,8 +42,7 @@ class CustomCompressionRetriever(ContextualCompressionRetriever):
                 f"doc labels before compression: {[doc.metadata['label'] for doc in docs]}"
             )
             print(f"Exact match found in get relevent document: {len(exact_matches)} for {query}")
-            exact_matches += docs
-            return exact_matches
+            return exact_matches + [doc for doc in docs if doc not in exact_matches]
 
         # print(f"type of docs: {type(docs)} and type of doc in docs: {type(docs[0])}")
         # add parent_term in label before compression

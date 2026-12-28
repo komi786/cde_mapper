@@ -109,6 +109,7 @@ def select_concepts(graph_path=GRAPH_PATH):
     cls = np.array(g._tables["class"])[a["class_code"]]
     keep = np.isin(vocab, list(VOCABS)) & (np.isin(std, ["S", "C"]) | np.isin(vocab, list(NON_STANDARD_INCLUDED)))
     keep &= ~np.isin(vocab, ["RxNorm", "RxNorm Extension"]) | np.isin(cls, list(RXNORM_KEEP_CLASSES))
+    keep &= ~g.deprecated
     has_answers = set(g.relations_sources("Has Answer")) | set(g.relations_sources("Has precoord pair"))
     extra = atc5_ingredient_synonyms(g) if atc5_synonyms_enabled() else {}
     for cid, names in extra_synonyms().items():

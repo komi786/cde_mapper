@@ -465,7 +465,7 @@ def update_qdrant_search_filter(retriever, domain="all", topk=10):
                 rest.FieldCondition(
                     key="metadata.vocab",
                     match=rest.MatchAny(
-                        any=["snomed", "loinc", "atc", "rxnorm extension", "ucum"]
+                        any=["snomed", "loinc", "rxnorm", "atc", "rxnorm extension", "ucum"]
                     ),
                 ),
                 rest.FieldCondition(

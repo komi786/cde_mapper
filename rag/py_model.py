@@ -48,13 +48,13 @@ class QueryDecomposedModel(BaseModel):
     @validator("unit", pre=True, always=True)
     def parse_unit(cls, value):
         if isinstance(value, list):
-            return [str(value).strip().lower()] if value else None
+            return str(value[0]).strip() if value else None  # the unit keeps its case
         return value
 
     # categories should values only only if 'categories values' is present in full_query
     @validator("categories", pre=True, always=True)
     def parse_categories(cls, value, values):
-        if "categorical values" in values["full_query"]:
+        if "categorical values" in (values.get("full_query") or ""):
             if value and isinstance(value, list):
                 # convert all values to lowercase and string
                 return [str(i).strip().lower() for i in value]
@@ -62,17 +62,15 @@ class QueryDecomposedModel(BaseModel):
                 return [str(value).strip().lower()]
         return None
 
-    validator("additional_entities", pre=True, always=True)
-
+    @validator("additional_entities", pre=True, always=True)
     def parse_additional_entities(cls, value, values):
         categories = values.get("categories", [])
         if categories:
             if value and isinstance(value, list):
                 # Preserve the order while removing categories
-                return [str(entity) for entity in value if entity not in categories]
+                return [str(entity).strip().lower() for entity in value if str(entity).strip().lower() not in categories] or None
             elif value and isinstance(value, str):
-                if value not in categories:
-                    return [str(value).strip().lower()]
+                return [value.strip().lower()] if value.strip().lower() not in categories else None
         else:
             if value and isinstance(value, list):
                 return [str(i).lower() for i in value]

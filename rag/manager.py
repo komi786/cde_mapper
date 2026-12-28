@@ -231,6 +231,8 @@ class LLMManager:
             elif model == "phi3":
                 active_model = load_local_llm_instance(model_name="phi3")
 
+            else:
+                raise ValueError(f"unknown model name '{model}'")
         return active_model
 
 

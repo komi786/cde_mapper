@@ -63,3 +63,4 @@ data/input/template_review/cache_conflicts.csv
 
 # own search synonyms added to concepts at collection build time: kept locally
 /data/input/concept_synonyms.csv
+/mapped_code

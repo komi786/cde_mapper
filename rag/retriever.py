@@ -10,14 +10,15 @@ from .utils import (
     create_processed_result,
     post_process_candidates,
     exact_match_found,
-    filter_irrelevant_domain_candidates,
+    candidate_rounds,
     add_result_to_training_data
 )
 from .evalmap import perform_mapping_eval_for_variable
 from .llm_chain import pass_to_chat_llm_chain, extract_information
 # from .eval import evaluate_with_multiple_mappings
 from .py_model import QueryDecomposedModel, ProcessedResultsModel, RetrieverResultsModel
-from .sql import DataManager
+from .study_context import understood_meaning
+from .sql import DataManager, plain_words
 from . import vocab_graph
 from .param import DB_FILE, MAPPING_FILE, LOG_FILE
 from . import metrics
@@ -175,6 +176,11 @@ ANSWER_PICK_SCORE = 90
 ANSWER_CANDIDATES = 10
 
 
+def is_negated(text):
+    """the text denies something ("no diabetes"); word overlap alone matches it to "diabetes\""""
+    return bool(re.search(r"\b(no|not|non|never|none|without)\b", str(text or "").lower()))
+
+
 def exact_match_found(*args, **kwargs):
     """utils.exact_match_found, counted (string match before any LLM ranking)."""
     found = _utils.exact_match_found(*args, **kwargs)
@@ -215,12 +221,60 @@ def concept_collection():
     return os.getenv("CDE_CONCEPT_COLLECTION", "concept_mapping_2").strip()
 
 
+def _concept_search():
+    """the open search on the concept collection"""
+    global _CONCEPT_SEARCH
+    if _CONCEPT_SEARCH is None:
+        from .concept_collection import ConceptSearch
+        _CONCEPT_SEARCH = ConceptSearch(concept_collection())
+    return _CONCEPT_SEARCH
+
+
+def second_choice_filter(domain):
+    """filter on the second-choice vocabularies of a type, None when it has none"""
+    from qdrant_client.http import models as rest
+    from .vector_index import filter_domain
+
+    vocabs = _utils.search_vocabularies(filter_domain(domain), "second")
+    if not vocabs:
+        return None
+    return rest.Filter(
+        must=[rest.FieldCondition(key="vocab", match=rest.MatchAny(any=vocabs))],
+        should=[rest.FieldCondition(key="standard", match=rest.MatchValue(value="S")),
+                rest.FieldCondition(key="vocab", match=rest.MatchAny(any=_utils.unmarked_vocabularies()))])
+
+
+def second_choice_docs(queries, domain, topk=10):
+    """candidates from the second-choice vocabularies, duplicates dropped"""
+    if concept_collection() == "concept_mapping_1" or (flt := second_choice_filter(domain)) is None:
+        return []
+    docs = {}
+    try:
+        for query in dict.fromkeys(" ".join(str(q or "").lower().split()) for q in queries):
+            if not query:
+                continue
+            with _RETRIEVER_LOCK, metrics.timed("vector.search"):
+                hits = _concept_search().ranked(query, k=max(topk, 10), query_filter=flt)
+            for doc in filter_results(query, [_doc_from_hit(*hit) for hit in hits])[:10]:
+                docs.setdefault(doc.metadata["sid"], doc)
+    except Exception as e:
+        logger.error(f"Error in the second-choice search: {e}", exc_info=True)
+    metrics.count("retrieval.second_choice_candidates", len(docs))
+    return list(docs.values())
+
+
+def rejected(docs):
+    """no candidates, or all scored and none accepted; False when the LLM call failed"""
+    return not docs or any("belief_score" in d.metadata for d in docs)
+
+
 def _v2_filter(domain, topk):
     """domain filter for concept_mapping_2"""
     from types import SimpleNamespace
     from qdrant_client.http import models as rest
     from .vector_index import filter_domain, update_qdrant_search_filter
 
+    listed = _utils.search_vocabularies(filter_domain(domain))
     flt = update_qdrant_search_filter(SimpleNamespace(search_kwargs={}), domain=domain, topk=topk).search_kwargs.get("filter")
 
     def rename(c):
@@ -230,8 +284,8 @@ def _v2_filter(domain, topk):
         if isinstance(c, rest.FieldCondition):
             key = c.key.removeprefix("metadata.")
             c = c.model_copy(update={"key": "standard" if key == "is_standard" else key})
-            if key == "vocab" and local and c.match is not None:  # the project vocabulary in every domain
-                allowed = list(getattr(c.match, "any", None) or [getattr(c.match, "value", None)])
+            if key == "vocab" and c.match is not None:  # the project vocabulary in every domain
+                allowed = listed or list(getattr(c.match, "any", None) or [getattr(c.match, "value", None)])
                 c = c.model_copy(update={"match": rest.MatchAny(any=[v for v in allowed if v] + local)})
             return c
         return c
@@ -359,20 +413,15 @@ def expand_unit(unit, units):
 
 def _v2_docs(query, domain, topk):
     """candidates from concept_mapping_2 as LangChain documents"""
-    global _CONCEPT_SEARCH
-    from langchain_core.documents import Document
-    from .concept_collection import ConceptSearch
-
-    if _CONCEPT_SEARCH is None:
-        _CONCEPT_SEARCH = ConceptSearch(concept_collection())
-    hits = _CONCEPT_SEARCH.ranked(query, k=max(topk, 10), query_filter=_v2_filter(domain, topk))
+    search = _concept_search()
+    hits = search.ranked(query, k=max(topk, 10), query_filter=_v2_filter(domain, topk))
     if str(domain).strip().lower() == "unit":
         # a unit is written as its UCUM code ("mmol/l"); the collection embeds names ("millimole per liter")
-        units = _ucum_codes(_CONCEPT_SEARCH)
+        units = _ucum_codes(search)
         by_code = [(cid, payload, 1.0) for _, cid, payload in ucum_lookup(query, units)]
         expanded = None if by_code else expand_unit(query, units)
         if expanded and expanded != str(query).lower():
-            by_code = _CONCEPT_SEARCH.ranked(expanded, k=5, query_filter=_v2_filter(domain, topk))[:2]
+            by_code = search.ranked(expanded, k=5, query_filter=_v2_filter(domain, topk))[:2]
         seen = {cid for cid, _, _ in by_code}
         hits = by_code + [h for h in hits if h[0] not in seen]
     return [_doc_from_hit(cid, p, score) for cid, p, score in hits]
@@ -505,7 +554,8 @@ def map_data(
     is_omop_data=True,
     compressed_retriever=False,
 ):
-    COMPRESSED_RETRIEVER = compressed_retriever  # to use global variable
+    global COMPRESSED_RETRIEVER
+    COMPRESSED_RETRIEVER = compressed_retriever
 
     db = DataManager(DB_FILE, initial_json=MAPPING_FILE)  # seeds the cache once, before workers start
     global RETRIEVER_CACHE
@@ -758,8 +808,18 @@ def temp_process_query_details_db(
                         candidates,
                         llm_name,
                         llm_query_obj.domain,
-                        metadata=variable_metadata(original_query_obj, llm_query_obj.domain),
+                        metadata=(variable_metadata(original_query_obj, llm_query_obj.domain) or "")
+                        + understood_meaning(main_term, llm_query_obj.additional_entities),
                     )
+                    if not variable_label_matches and rejected(candidates):
+                        variable_label_matches, _ = process_retrieved_docs(
+                            main_term,
+                            second_choice_docs([main_term, original_query_obj.original_label], llm_query_obj.domain, topk),
+                            llm_name,
+                            llm_query_obj.domain,
+                            metadata=(variable_metadata(original_query_obj, llm_query_obj.domain) or "")
+                            + understood_meaning(main_term, llm_query_obj.additional_entities),
+                        )
                     # llm_query_obj.name = original_query_obj.name
             # additional_entities = llm_query_obj.additional_entities
             # categories = llm_query_obj.categories
@@ -922,23 +982,23 @@ def process_retrieved_docs(
             return post_process_candidates(matched_docs, max=1), True
         if llm_name:
             logger.info(f"No string match found for {query} pass to {llm_name}")
-            domain_specific_docs = filter_irrelevant_domain_candidates(docs, domain)
-            if domain_specific_docs is None or len(domain_specific_docs) == 0:
-                return [], False
-            llm_ranks, match_found = pass_to_chat_llm_chain(
-                f"{query}\n{metadata}" if metadata else query,
-                domain_specific_docs,
-                llm_name=llm_name,
-                domain=domain,
-                threshold=belief_threshold,
-            )
-            if llm_ranks and len(llm_ranks) > 0:
-                print(
-                    f"number of candidates={llm_ranks} and exact match={match_found}"
+            for number, group in enumerate(candidate_rounds(docs, domain), start=1):
+                llm_ranks, match_found = pass_to_chat_llm_chain(
+                    f"{query}\n{metadata}" if metadata else query,
+                    group,
+                    llm_name=llm_name,
+                    domain=domain,
+                    threshold=belief_threshold,
                 )
-                return post_process_candidates(llm_ranks, max=1), match_found
-            else:
-                return [], False
+                if llm_ranks:
+                    logger.info(f"round {number} accepted {llm_ranks[0].metadata['label']!r} for {query!r}")
+                    metrics.count(f"ranking.accepted_round_{number}")
+                    return post_process_candidates(llm_ranks, max=1), match_found
+                if not any("belief_score" in d.metadata for d in group):
+                    # a failed LLM call is not a rejection: no second round
+                    logger.info(f"round {number} gave no scores for {query!r}")
+                    break
+            return [], False
         else:
             return docs, False
     else:
@@ -962,10 +1022,8 @@ def process_context(context, retriever, llm, domain=None, topk=10):
 
 
 def same_name(term, concept_name):
-    """The concept has the term's name, apart from case, punctuation and near-identical spelling."""
-    from rapidfuzz import fuzz
-    norm = lambda t: " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))  # noqa: E731
-    return fuzz.ratio(norm(term), norm(concept_name)) >= 92
+    """The concept has the term's name, apart from case, punctuation and plurals."""
+    return plain_words(str(term or "")) == plain_words(str(concept_name or ""))
 
 
 def cached_doc(match):
@@ -1065,7 +1123,8 @@ def process_values_db(
         if ranked_answers:
             best = ranked_answers[0][0]
             second = ranked_answers[1][0] if len(ranked_answers) > 1 else -1
-            if best >= ANSWER_PICK_SCORE and best > second:
+            if (best >= ANSWER_PICK_SCORE and best > second
+                    and is_negated(q_value) == is_negated(ranked_answers[0][1].metadata["label"])):
                 logger.info(f"category {q_value!r} matched in answer list: {ranked_answers[0][1].metadata['label']}")
                 metrics.count("match.answer_list")
                 found[q_value] = post_process_candidates([ranked_answers[0][1]], max=1)
@@ -1081,7 +1140,8 @@ def process_values_db(
             # order: the variable's own answers, then the category search, then the
             # "<variable label>: <category>" search; duplicates dropped
             key = lambda d: d.metadata.get("sid") or d.metadata.get("label")  # noqa: E731
-            from_answers = [d for _, d in ranked_answers[:ANSWER_CANDIDATES]]
+            # own copies: the values run in parallel and the ranking writes its scores into the candidates
+            from_answers = [d.model_copy(update={"metadata": dict(d.metadata)}) for _, d in ranked_answers[:ANSWER_CANDIDATES]]
             from_context = retriever_docs(f"{variable_label}: {q_value}", retriever, domain=domain,
                                           is_omop_data=is_omop_data, topk=topk) if with_context else []
             seen, combined = set(), []
@@ -1098,9 +1158,10 @@ def process_values_db(
             value_results = [cached_candidate] + [d for d in (value_results or [])
                                                   if d.metadata.get("sid") != cached_candidate.metadata["sid"]]
         value_results = without_variable(value_results, own_ids)
+        seen = {d.metadata.get("sid") for d in (value_results or [])}
+        value_results = list(value_results or []) + [d for d in contextaware_value_results if d.metadata.get("sid") not in seen]
         if not value_results:
             return NA() if is_category else None
-        value_results += contextaware_value_results
         if matched_docs := exact_match_found(query_text=q_value, documents=value_results, domain=domain):
             logger.info(f"Exact Matched docs for {q_value}: {matched_docs}")
             return post_process_candidates(matched_docs, max=1)
@@ -1112,6 +1173,13 @@ def process_values_db(
         else:
             q_value_ = q_value
         updated_results, _ = pass_to_chat_llm_chain(q_value_, value_results, llm_name=llm, domain=domain)
+        if not updated_results and is_category and rejected(value_results):
+            others = without_variable(second_choice_docs(
+                [q_value, f"{variable_label}: {q_value}" if with_context else None], domain, topk), own_ids)
+            if matched_docs := exact_match_found(query_text=q_value, documents=others, domain=domain):
+                return post_process_candidates(matched_docs, max=1)
+            if others:
+                updated_results, _ = pass_to_chat_llm_chain(q_value_, others, llm_name=llm, domain=domain)
         if updated_results:
             return post_process_candidates(updated_results, max=1)
         return NA() if values_type == "categories" else None

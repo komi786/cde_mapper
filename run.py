@@ -21,6 +21,8 @@ from rag.vector_index import (
 from rag.utils import append_results_to_csv, save_results_for_eval, global_logger as logger
 
 from rag.data_loader import load_data
+from rag.manager import LLMManager
+from rag.study_context import read_study_context
 # import asyncio
 import os
 import signal
@@ -50,6 +52,7 @@ if __name__ == "__main__":
     parser.add_argument('--is_omop_data', action=argparse.BooleanOptionalAction, default=True, help='search the omop vocabularies (default)')
     parser.add_argument('--output_file', type=str, required=False, help='File to save the results (default: <input>_mapped.csv for --custom_data, <input>_mapped.txt otherwise)')
     parser.add_argument('--limit', type=int, default=None, help='Only map the first N queries (for quick tests)')
+    parser.add_argument('--study_context', type=str, default=None, help='optional text file describing the study (CMEO fields, one "field: value" per line), used to interpret abbreviations')
     parser.add_argument('--flag', type=str, default='inference', help='inference (default); recreate / update rebuild the old index')
     parser.add_argument('--document_file_path', type=str, required=False, help='For recreate or update documents-add in data directory')
     parser.add_argument('--embedding_type', type=str, default= 'hier', required=False, help='For recreate or update documents-add in data directory')
@@ -58,6 +61,9 @@ if __name__ == "__main__":
     start_time = datetime.now()
     # parser.add_argument('--custom_data',action='store_true',help='Flag to use custom data for retriever')
     args = parser.parse_args()
+    if args.study_context:
+        read_study_context(args.study_context)  # stop early when the file is missing or empty
+        os.environ["CDE_STUDY_CONTEXT"] = os.path.abspath(args.study_context)
     # data dictionaries are written back as CSV; public benchmark datasets as the
     # query<TAB>label<TAB>domain<TAB>code file read by evaluation/eval_metrics.py
     input_base, _ = os.path.splitext(args.input_file)
@@ -71,6 +77,9 @@ if __name__ == "__main__":
         sys.exit(1)
     if args.limit is not None:
         data = data[:args.limit]
+    if not mapped_flag and LLMManager.get_instance(args.llm_id) is None:
+        logger.error(f"Unknown or unavailable model '{args.llm_id}' (--llm_id); see rag/manager.py")
+        sys.exit(1)
     if mapped_flag:
         raise Warning("Input data is already mapped, please provide raw data for retrieval.")
     else:

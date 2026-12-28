@@ -112,6 +112,17 @@ check("B3 case/punctuation-insensitive", [d.metadata["sid"] for d in utils.exact
 check("B3 heart failure (case) matched", [d.metadata["sid"] for d in utils.exact_match_found("HEART FAILURE", docs)] == ["316139"])
 check("B3 substring is not an exact match", utils.exact_match_found("diabetes", docs) == [])
 check("B3 differing numbers rejected", utils.exact_match_found("follow-up 3 months", docs) == [])
+utils.VOCAB_CACHE.clear()
+utils.select_vocabulary(config_path=os.path.join(REPO, "data/input/mapping_templates.json"), domain="observation")  # the repo's own lists
+both = [doc("Follow-up time", "2000000001", vocab="icare4cvd", domain="observation"), doc("Follow-up time", "1", vocab="snomed", domain="observation")]
+check("B3 project concept is accepted as exact match", len(utils.exact_match_found("follow-up time", both[:1], domain="observation")) == 1)
+check("B3 standard code comes before the project code", utils.exact_match_found("follow-up time", both, domain="observation")[0].metadata["vocab"] == "snomed")
+check("B3 project concept is a preferred candidate", [len(g) for g in utils.candidate_rounds(both, "observation")] == [2])
+cached = [doc("Follow-up time", "1", vocab="omop", domain="observation")]
+check("B3 OMOP Extension as written in the cache is accepted", len(utils.exact_match_found("follow-up time", cached, domain="observation")) == 1)
+check("B3 vocabulary of another type is still left out",
+      utils.exact_match_found("follow-up time", [doc("Follow-up time", "1", vocab="ucum", domain="observation")], domain="observation") == [])
+utils.VOCAB_CACHE.clear()
 
 # ---------------- B5 post_process_candidates / eval output / csv path ----------------
 processed = utils.post_process_candidates([doc("torsade de pointes", "c565162|121210", vocab="mesh", scode="")])
@@ -154,6 +165,39 @@ queries, mapped = data_loader.load_data("dictionary.csv", load_custom=True)
 check("B6 row with empty visit is kept", len(queries) == 2, [q[1].name for q in queries])
 check("B6 no 'visit: nan' in query", all("nan" not in q[1].full_query for q in queries), [q[1].full_query for q in queries])
 check("B6 visit kept when present", queries[-1][1].visit == "Visit 1" if len(queries) == 2 else False)
+
+# ---------------- B11 repeated words are kept in the query text ----------------
+with open("repeats.csv", "w") as f:
+    f.write("VariableName,VariableLabel,VarType,Categorical,Units,Visits\n"
+            "time – diagnosis to dm,Time – diagnosis to DM,float,,days,\n"
+            "diet,Diet as diabetes therapy (only if diabetes = yes),int,0=did not take part|1=did not sign,,\n"
+            "height,Height to nearest cm,float,,cm,\n"
+            "pv,Pulmonary valve velocity month 18 month 18,float,,,\n")
+queries, _ = data_loader.load_data("repeats.csv", load_custom=True)
+texts = [q[1].full_query for q in queries]
+check("B11 label equal to the name is kept", "dm: Time – diagnosis to DM" in texts[0], texts[0])
+check("B11 repeated word in a label is kept", "only if diabetes = yes" in texts[1], texts[1])
+check("B11 repeated words in categories are kept", "0=did not take part|1=did not sign" in texts[1], texts[1])
+check("B11 unit also named in the label is kept", "unit: cm" in texts[2], texts[2])
+check("B11 phrase written twice in a row is kept once", texts[3].count("month 18") == 1, texts[3])
+
+# ---------------- S1 optional study context ----------------
+sc = importlib.import_module("rag.study_context")
+os.environ.pop(sc.ENV, None)
+check("S1 no context -> variable text unchanged", sc.with_study_context("dm") == "dm")
+with open("context.txt", "w") as f:
+    f.write("Morbidity: heart failure\nPI Email Address: someone@example.org\nage group inclusion criterion: age >= 60\n"
+            "comparator:\n")
+os.environ[sc.ENV] = "context.txt"
+text = sc.with_study_context("dm")
+check("S1 CMEO fields are used", "morbidity: heart failure" in text and "age group inclusion criterion" in text, text)
+check("S1 other and empty fields are left out", "example.org" not in text and "comparator" not in text, text)
+check("S1 variable comes last", text.endswith("Variable: dm"), text)
+text = sc.understood_meaning("distant metastasis", ["time to event"])
+check("S1 selection gets the understood meaning, not the study context",
+      text.strip() == "the variable means: distant metastasis, time to event", text)
+os.environ.pop(sc.ENV)
+check("S1 context can be switched off again", sc.with_study_context("dm") == "dm" and sc.understood_meaning("dm") == "")
 
 # ---------------- C1 dictionary input formats and categorical validation ----------------
 pc = data_loader.parse_categorical
@@ -348,7 +392,8 @@ if os.path.exists("seed.db"):
 seed_db = sql.DataManager("seed.db", initial_json="seed_template.json")
 seeded = seed_db.cursor.execute("SELECT variable_name, concept_code FROM concept_mappings ORDER BY id").fetchall()
 check("T1 cache seeds valid rows despite a null label", seeded == [("yes", "loinc:la33-6"), ("gram", "ucum:g")], seeded)
-check("T1 best_string_match ignores null labels", sql.best_string_match("x", [(1, "a", None)], index=2) is None)
+seed_db.cursor.execute("INSERT INTO concept_mappings (variable_name, standard_label, omop_id) VALUES ('no label', NULL, 1)")
+check("T1 label lookup ignores null labels", seed_db.find_by_label("x") is None)
 seed_db.close_connection()
 
 # ---------------- T3 cache conflicts resolved by dictionary frequency ----------------
@@ -383,6 +428,24 @@ got = old_db.cursor.execute("SELECT variable_name, omop_id, frequency FROM conce
 check("T3 old cache gets frequency column; seed keeps most frequent row", got == [("male", 45880669, 25)], got)
 check("T3 lookup tuple layout unchanged", old_db.find_by_variable("male")[4] == 45880669)
 old_db.close_connection()
+
+# ---------------- T4 cache lookup needs the same words ----------------
+if os.path.exists("words.db"):
+    os.remove("words.db")
+words_db = sql.DataManager("words.db")
+for i, name in enumerate(("nonischemic cardiomyopathy", "noncompliance with medication regimen", "beta-blocker", "age < 65",
+                          '"primary"', "ace inhibitors, plain", "ace inhibitors plain"), start=1):
+    words_db.insert_mapping(name, f"{name} label", f"code:{i}", i)
+def cached(term, find=words_db.find_by_variable):
+    row = find(term)
+    return row and row[4]
+for term, expected in (("ischemic cardiomyopathy", None), ("compliance with medication regimen", None), ("Beta blockers", 3),
+                       ("age > 65", None), ("Age <65", 4), ("primary", None), ("ace-inhibitors plain", None),
+                       ("ace inhibitors, plain", 6), ("?", None)):
+    check(f"T4 variable lookup: {term} -> {expected}", cached(term) == expected, cached(term))
+for term, expected in (("ischemic cardiomyopathy label", None), ("beta blocker labels", 3)):
+    check(f"T4 label lookup: {term} -> {expected}", cached(term, words_db.find_by_label) == expected, cached(term, words_db.find_by_label))
+words_db.close_connection()
 
 # ---------------- O1 output codes and ids ----------------
 class _G:
@@ -452,6 +515,201 @@ retriever.find_entity_in_db = lambda value, db: [types.SimpleNamespace(label="Em
 res = retriever.process_values_db("employment status", ["Employee"], None, "fake", domain="all", values_type="categories",
                                   variable_ids=[4073163], variable_label="Employment", variable_names=["Employment status"])
 check("R2 cached category equal to the variable concept is not used", [m.label for m in res["Employee"]] == ["na"], res)
+
+# ---------------- R5 second-choice vocabularies ----------------
+def second_choice(value, accept=None, answered=True):
+    """categories asked per LLM call and the result when only the second choice may fit"""
+    calls = []
+
+    def fake(query, docs, **k):
+        calls.append([d.metadata["vocab"] for d in docs])
+        if answered:
+            for d in docs:
+                d.metadata["belief_score"] = 0
+        return [d for d in docs if d.metadata["vocab"] == accept], False
+    retriever.pass_to_chat_llm_chain = fake
+    retriever.exact_match_found = lambda **k: []
+    retriever.find_entity_in_db = lambda value, db: []
+    retriever.retriever_docs = lambda *a, **k: [doc("some answer", "1", vocab="loinc")]
+    retriever.second_choice_docs = lambda *a, **k: [doc("other answer", "2", vocab="omop extension")]
+    out = retriever.process_values_db("score", [value], None, "fake", domain="all", values_type="categories",
+                                      variable_ids=[9], variable_label="Score", variable_names=["Score"])
+    return calls, [m.label for m in out[value]]
+
+
+real_second_choice_docs = retriever.second_choice_docs
+check("R5 first choice accepted: second choice not asked", second_choice("a", "loinc") == ([["loinc"]], ["some answer"]))
+check("R5 first choice rejected: second choice asked",
+      second_choice("a", "omop extension") == ([["loinc"], ["omop extension"]], ["other answer"]))
+check("R5 nothing accepted -> na", second_choice("a") == ([["loinc"], ["omop extension"]], ["na"]))
+check("R5 failed LLM call does not start the second choice", second_choice("a", answered=False) == ([["loinc"]], ["na"]))
+retriever.second_choice_docs = real_second_choice_docs
+rules = json.load(open(os.path.join(REPO, "data/input/mapping_templates.json"), encoding="utf-8"))["vocabulary_rules"]["search"]["types"]
+check("R5 no vocabulary is both first and second choice", all(not set(r["first"]) & set(r["second"]) for r in rules.values()), rules)
+
+# ---------------- R4 RxNorm in the search for categories ----------------
+vector_index.rest = types.SimpleNamespace(**{n: types.SimpleNamespace for n in ("Filter", "FieldCondition", "MatchAny", "MatchValue")})
+searched = vector_index.update_qdrant_search_filter(types.SimpleNamespace(search_kwargs={}), domain="all").search_kwargs["filter"]
+check("R4 categories are searched in RxNorm", "rxnorm" in searched.must[0].match.any, searched.must[0].match.any)
+
+# ---------------- R3 second round with the other vocabularies ----------------
+utils.VOCAB_CACHE.clear()
+utils.select_vocabulary(config_path=os.path.join(REPO, "data/input/mapping_templates.json"), domain="drug_exposure")
+def rounds(accept=None, answered=True, vocabs=("rxnorm", "snomed")):
+    """vocabularies shown to the LLM per round, and the accepted label"""
+    shown = []
+    def rank(query, docs, **k):
+        shown.append([d.metadata["vocab"] for d in docs])
+        if answered:
+            for d in docs:
+                d.metadata["belief_score"] = 0
+        return [d for d in docs if d.metadata["vocab"] == accept], False
+    retriever.pass_to_chat_llm_chain = rank
+    found, _ = retriever.process_retrieved_docs(
+        "potassium binder", [doc(f"{v} concept", str(i), vocab=v, domain="drug") for i, v in enumerate(vocabs)], "fake", "drug_exposure")
+    return shown, [m.label for m in found]
+check("R3 preferred code accepted: no second round", rounds("rxnorm") == ([["rxnorm"]], ["rxnorm concept"]))
+check("R3 preferred codes rejected: the others are tried", rounds("snomed") == ([["rxnorm"], ["snomed"]], ["snomed concept"]))
+check("R3 nothing accepted in both rounds -> no code", rounds() == ([["rxnorm"], ["snomed"]], []))
+check("R3 failed LLM call does not start a second round", rounds("snomed", answered=False) == ([["rxnorm"]], []))
+check("R3 no preferred candidate: the others are ranked directly", rounds("snomed", vocabs=("snomed",)) == ([["snomed"]], ["snomed concept"]))
+real_results, real_manager = llm_chain.get_llm_results, llm_chain.LLMManager
+llm_chain.LLMManager = types.SimpleNamespace(get_instance=lambda name: None)
+for name, reply, expected in (("rejected candidates are marked as scored", lambda docs, kind: [
+        {"answer": docs[0], "score": 0} if kind == "score" else {"answer": docs[0], "relationship": "not relevant"}], True),
+        ("no answer leaves them unmarked", lambda docs, kind: None, False)):
+    llm_chain.get_llm_results = lambda documents, kind, **k: reply(documents, kind)
+    one = doc("some drug", "1", vocab="rxnorm", domain="drug")
+    ranked = llm_chain.pass_to_chat_llm_chain("q", [one], llm_name="fake", domain="drug_exposure")
+    check(f"R3 {name}", ranked == ([], False) and ("belief_score" in one.metadata) == expected, (ranked, one.metadata))
+llm_chain.get_llm_results, llm_chain.LLMManager = real_results, real_manager
+utils.VOCAB_CACHE.clear()
+
+# ---------------- R6 accepting the best candidate ----------------
+def belief(**scores):
+    return llm_chain.calculate_belief_scores([{"answer": a, "score": s} for a, l in scores.items() for s in l], 0.8, False)
+check("R6 good best candidate kept despite one odd high score", belief(good=[7, 8], odd=[2, 10]) == {"good": 0.8, "odd": 0})
+check("R6 weak best candidate still rejected", belief(weak=[5, 6], odd=[1, 8]) == {"weak": 0, "odd": 0})
+check("R6 clear winner unchanged", belief(best=[10, 10], broader=[7, 8]) == {"best": 1.0, "broader": 0})
+
+# ---------------- R7 classes above ATC groups ----------------
+class FakeGraph(dict):
+    """concept id -> (name, parent ids)"""
+    def parents(self, cid):
+        return self[cid][1]
+    def name(self, cid):
+        return self[cid][0]
+fake_graph = FakeGraph({1: ("agents, non-steroids", [2]), 2: ("agents", [3]), 3: ("ophthalmologicals", [4]), 4: ("sensory organs", []),
+                        5: ("iron in serum", [6]), 6: ("chemistry", [7]), 7: ("laboratory", []), 8: ("Iron in serum", [6])})
+import rag  # noqa: E402
+real_graph_module = sys.modules.get("rag.vocab_graph")
+had_graph, old_graph = hasattr(rag, "vocab_graph"), getattr(rag, "vocab_graph", None)
+sys.modules["rag.vocab_graph"] = rag.vocab_graph = types.SimpleNamespace(get_graph=lambda: fake_graph)
+def shown(*docs):
+    return [utils.create_document_string(d) for d in llm_chain.disambiguate_same_names(list(docs))]
+got = shown(doc("agents, non-steroids", "1", vocab="atc", scode="s01bc"), doc("iron in serum", "5", vocab="loinc"))
+check("R7 ATC group shows two classes above it, others keep their name",
+      got == ["agents, non-steroids [under: agents < ophthalmologicals]", "iron in serum"], got)
+got = shown(doc("iron in serum", "5", vocab="loinc", scode="a"), doc("Iron in serum", "8", vocab="snomed", scode="b"))
+check("R7 same names still show code and one parent",
+      got == ["iron in serum [LOINC a; under: chemistry]", "Iron in serum [SNOMED b; under: chemistry]"], got)
+check("R7 ATC group without parents keeps its name", shown(doc("sensory organs", "4", vocab="atc")) == ["sensory organs"])
+if real_graph_module is None:
+    del sys.modules["rag.vocab_graph"]
+else:
+    sys.modules["rag.vocab_graph"] = real_graph_module
+if had_graph:
+    rag.vocab_graph = old_graph
+else:
+    del rag.vocab_graph
+
+# ---------------- R8 step 1 sees the text as written in the dictionary ----------------
+with open("case.csv", "w") as f:
+    f.write("VariableName,VariableLabel,VarType,Categorical,Units,Visits\n"
+            "HTX,HTx yes/no at Baseline,int,0=No|1=LBBB,mU/L,Visit1\n")
+queries, _ = data_loader.load_data("case.csv", load_custom=True)
+q = queries[0][1]
+check("R8 text for the LLM keeps the case",
+      llm_chain.decomposition_text(q.full_query, q.name, keep_case=True).startswith("HTx yes/no, data type: categorical, categorical values: No|LBBB, unit: mU/L"),
+      llm_chain.decomposition_text(q.full_query, q.name, keep_case=True))
+check("R8 text to find examples stays lower case", llm_chain.decomposition_text(q.full_query, q.name).startswith("htx yes/no, data type"))
+check("R8 label and categories for the search stay lower case",
+      (q.original_label, q.base_entity, q.categories) == ("htx yes/no", "htx yes/no", ["no", "lbbb"]), (q.original_label, q.base_entity, q.categories))
+
+# ---------------- A codebase assessment 2026-12-27 ----------------
+from rag import py_model
+for given, wanted in [("anemia at visit month 12 Y/N", "anemia"), ("Dasi index at Month 12 visit", "Dasi index"),
+                      ("which Nitrate at visit 1 year", "which Nitrate"), ("ECG date at visit 3(at 1 month follow-up)", "ECG date"),
+                      ("SBP at baseline recumbent position", "SBP recumbent position"),
+                      ("physical part of sf36 at baseline at month12", "physical part of sf36"),
+                      ("death after at visit month 1", "death after at visit month 1"),
+                      ("days from inclusion to at visit month 1", "days from inclusion to at visit month 1"),
+                      ("at baseline", "at baseline"), ("anemia y/n", "anemia y/n"), ("treatment at home", "treatment at home")]:
+    check(f"A1 visit removed from {given!r}", data_loader.without_visit(given) == wanted, data_loader.without_visit(given))
+
+nonisch = [doc("Nonischemic congestive cardiomyopathy", "1", vocab="snomed", domain="condition")]
+check("A2 opposite name is not an exact match",
+      utils.exact_match_found("ischemic congestive cardiomyopathy", nonisch, domain="condition_occurrence") == [])
+others = [doc("Others", "1", vocab="snomed", domain="observation"), doc("Other", "2", vocab="loinc", domain="observation")]
+check("A2 identical spelling comes before a plural", utils.exact_match_found("other", others)[0].metadata["sid"] == "2")
+check("A2 opposite name is not the same name",
+      not retriever.same_name("ischemic congestive cardiomyopathy", "Nonischemic congestive cardiomyopathy"))
+check("A2 plural and capitals are the same name", retriever.same_name("Beta blockers", "beta blocker"))
+check("A2 negation is seen", retriever.is_negated("no diabetes") and not retriever.is_negated("diabetes") and not retriever.is_negated("normal"))
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "input", "mapping_templates.json")) as f:
+    real_rules = json.load(f)["vocabulary_rules"]
+utils.load_vocabulary_cached = lambda: real_rules
+for vocab, prefix in [("icare4cvd", "icare"), ("omop extension", "omop"), ("rxnorm extension", "rxnorm_extension"), ("snomed", "snomed")]:
+    got = utils.post_process_candidates([doc("x", "1", vocab=vocab, domain="observation")])[0].code
+    check(f"A3 code prefix of {vocab}", got.startswith(prefix + ":"), got)
+
+model = py_model.QueryDecomposedModel(name="n", base_entity="b", categories=["a"], unit=["mmol/L"],
+                                      additional_entities="Left Arm")
+check("A4 model accepts a missing query", model.categories is None)
+check("A4 unit list gives one unit with its case", model.unit == "mmol/L", model.unit)
+check("A4 context text becomes a list", model.additional_entities == ["left arm"], model.additional_entities)
+
+with open("semi.csv", "w") as f:
+    f.write("Variable Name;Variable Label\nhb;Haemoglobin\n")
+saved = utils.append_results_to_csv("semi.csv", [{"VARIABLE NAME": "hb", "Variable Concept Code": "loinc:718-7", "Variable OMOP ID": 1}],
+                                    utils.global_logger, output_file_path="semi_mapped.csv")
+check("A5 results are saved for a semicolon file with spaced headers",
+      list(saved["Variable Concept Code"]) == ["loinc:718-7"] and "Variable Label" in saved.columns, str(list(saved.columns))[:80])
+
+# ---------------- G vocabulary graph: replacements and comparison ----------------
+import importlib.util
+_spec = importlib.util.spec_from_file_location("real_vocab_graph", os.path.join(REPO, "rag", "vocab_graph.py"))
+real_graph = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(real_graph)
+os.makedirs("athena", exist_ok=True)
+concepts = [(1, "digoxin", "Drug", "RxNorm", "Ingredient", "S", "3407", ""), (2, "digoxin; oral", "Drug", "ATC", "ATC 5th", "C", "C01AA05", ""),
+            (3, "old heart rate", "Measurement", "SNOMED", "Observable", "", "11", "D"), (4, "heart rate", "Measurement", "LOINC", "Lab Test", "S", "8867-4", ""),
+            (5, "old, no replacement", "Measurement", "SNOMED", "Observable", "", "12", "D"), (6, "vital sign", "Measurement", "SNOMED", "Procedure", "S", "13", ""),
+            (7, "glucose mass", "Measurement", "LOINC", "Lab Test", "S", "2345-7", ""), (8, "glucose moles", "Measurement", "LOINC", "Lab Test", "S", "14749-6", ""),
+            (9, "Glucose", "Measurement", "LOINC", "LOINC Component", "", "LP1", ""), (10, "MCnc", "Measurement", "LOINC", "LOINC Component", "", "LP2", ""),
+            (11, "SCnc", "Measurement", "LOINC", "LOINC Component", "", "LP3", ""), (12, "a street", "Geography", "OSM", "Street", "S", "1", ""),
+            (13, "BRCA1 variant", "Measurement", "OMOP Genomic", "Gene Variant", "S", "OMOP1", "")]
+links = [(2, 1, "ATC - RxNorm pr lat"), (3, 4, "Maps to"), (4, 6, "Is a"), (6, 4, "Subsumes"), (3, 6, "Is a"), (4, 5, "Has Answer"),
+         (7, 9, "Has component"), (8, 9, "Has component"), (7, 10, "Has property"), (8, 11, "Has property")]
+with open("athena/CONCEPT.csv", "w") as f:
+    f.write("concept_id\tconcept_name\tdomain_id\tvocabulary_id\tconcept_class_id\tstandard_concept\tconcept_code\tinvalid_reason\n")
+    f.writelines("\t".join(map(str, c)) + "\n" for c in concepts)
+with open("athena/CONCEPT_RELATIONSHIP.csv", "w") as f:
+    f.write("concept_id_1\tconcept_id_2\trelationship_id\tinvalid_reason\n")
+    f.writelines(f"{a}\t{b}\t{r}\t\n" for a, b, r in links)
+with open("athena/CONCEPT_SYNONYM.csv", "w") as f:
+    f.write("concept_id\tconcept_synonym_name\tlanguage_concept_id\n")
+real_graph.build("athena", None, "g.npz")
+g = real_graph.VocabGraph("g.npz")
+check("G1 deprecated concept is kept only with a replacement", 3 in g and 5 not in g)
+check("G1 deprecated concept is marked and has no other links", g.concept(3)["deprecated"] and g.parents(3) == [] and not g.concept(4)["deprecated"])
+check("G1 deprecated answers stay out of the answer list", g.answers(4) == [])
+check("G1 genomic concepts in, map data out", 13 in g and 12 not in g)
+for (a, b), wanted in {(1, 1): "same", (2, 1): "same meaning", (1, 2): "same meaning", (3, 4): "same standard", (4, 6): "broader",
+                       (6, 4): "narrower", (7, 8): "same test", (1, 4): "different"}.items():
+    check(f"G2 comparison {a} {b} is {wanted}", g.comparison(a, b)[0] == wanted, str(g.comparison(a, b)))
+check("G2 the differing LOINC part is named", g.comparison(7, 8)[1] == "property", str(g.comparison(7, 8)))
 
 print(f"\n{len(failures)} failure(s)" + (": " + ", ".join(failures) if failures else ""))
 sys.exit(1 if failures else 0)
